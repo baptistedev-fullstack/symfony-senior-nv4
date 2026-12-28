@@ -3,7 +3,6 @@
 namespace App\Tests;
 
 use PHPUnit\Framework\Attributes\DataProvider;
-use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\HttpClient\HttpClient;
 
@@ -65,7 +64,6 @@ final class BrokerTopologyTest extends TestCase
             'delays_orders' => ['direct', true, []],
             'delays_payment' => ['direct', true, []],
             'delays_stock' => ['direct', true, []],
-            'events' => ['topic', true, ['alternate-exchange' => 'unrouted']],
             'events_orders' => ['topic', true, ['alternate-exchange' => 'unrouted']],
             'events_payment' => ['topic', true, ['alternate-exchange' => 'unrouted']],
             'events_stock' => ['topic', true, ['alternate-exchange' => 'unrouted']],
@@ -78,7 +76,7 @@ final class BrokerTopologyTest extends TestCase
     }
 
     /**
-     * « events » ne reçoit de chaque service que ses propres types, nommés un par un, puis les distribue aux files.
+     * Chaque file est liée à l'échangeur de chaque publicateur, type par type.
      */
     public function testEachQueueReceivesExactlyItsEvents(): void
     {
@@ -87,9 +85,8 @@ final class BrokerTopologyTest extends TestCase
             $expected[] = "retry_$service --> queue $service";
         }
         foreach (self::EVENTS as $type => [$publisher, $listeners]) {
-            $expected[] = "events_$publisher -$type-> exchange events";
             foreach ($listeners as $listener) {
-                $expected[] = "events -$type-> queue $listener";
+                $expected[] = "events_$publisher -$type-> queue $listener";
             }
         }
 
@@ -133,24 +130,10 @@ final class BrokerTopologyTest extends TestCase
     }
 
     /**
-     * « events » distribue tout sans contrôle : seul RabbitMQ y écrit, par les liaisons des échangeurs de publication.
+     * Relier son échangeur de délai à l'échangeur de publication d'un autre ferait passer n'importe quel type.
      */
     #[DataProvider('services')]
-    public function testNobodyWritesDirectlyToEvents(string $account): void
-    {
-        foreach (array_keys(self::EVENTS) as $type) {
-            $this->assertForbidden($account, fn () => $this->tryToPublish($account, 'events', $type), "$account publie $type dans events");
-        }
-
-        // Le même compte, le même geste, là où il en a le droit.
-        $this->tryToPublish($account, "delays_$account", 'essai');
-    }
-
-    /**
-     * Relier son échangeur de délai à « events » ferait passer n'importe quel type.
-     */
-    #[DataProvider('services')]
-    public function testNobodyConnectsAnExchangeToEvents(string $account): void
+    public function testAServiceConnectsOnlyItsOwnExchanges(string $account): void
     {
         $connect = function (string $destination) use ($account): void {
             $exchange = $this->exchange($this->channel($account), $destination);
@@ -158,7 +141,9 @@ final class BrokerTopologyTest extends TestCase
             $exchange->unbind("delays_$account", 'essai');
         };
 
-        $this->assertForbidden($account, fn () => $connect('events'), "$account relie delays_$account à events");
+        foreach (self::PUBLISHERS as $publisher) {
+            $this->assertOnlyTheOwner($account, $publisher, fn () => $connect("events_$publisher"), "$account relie delays_$account à events_$publisher");
+        }
         $connect("retry_$account");
     }
 
@@ -196,48 +181,82 @@ final class BrokerTopologyTest extends TestCase
         $own = $this->createDelayQueue($account, $account);
 
         foreach (self::SERVICES as $owner) {
-            $key = "delay_events_{$owner}_essai";
+            $key = "delay_{$owner}_essai";
             $this->assertOnlyTheOwner($account, $owner, fn () => $this->tryToPublish($account, "delays_$owner", $key), "$account publie dans delays_$owner");
             $this->assertOnlyTheOwner($account, $owner, fn () => $this->queue($this->channel($account), $own)->bind("delays_$owner", $key), "$account lie sa file à delays_$owner");
         }
     }
 
-    /**
-     * Avec ou sans clé de renvoi : sans elle, le message garderait celle de sa publication, que rien ne contrôle.
-     */
     #[DataProvider('services')]
-    public function testADelayQueueCannotSendBackToEvents(string $account): void
+    public function testADelayQueueSendsBackOnlyToItsOwnExchanges(string $account): void
     {
-        foreach ([['x-dead-letter-routing-key' => 'payment.succeeded.v1'], []] as $key) {
-            $this->assertForbidden(
-                $account,
-                fn () => $this->createDelayQueue($account, $account, ['x-dead-letter-exchange' => 'events'] + $key),
-                "$account crée une file de délai renvoyée vers events",
-            );
+        foreach (self::PUBLISHERS as $publisher) {
+            $create = fn () => $this->createDelayQueue($account, $account, ['x-dead-letter-exchange' => "events_$publisher"]);
+            $this->assertOnlyTheOwner($account, $publisher, $create, "$account crée une file de délai renvoyée vers events_$publisher");
         }
-        $this->createDelayQueue($account, $account, ['x-dead-letter-exchange' => "retry_$account"]);
+        foreach (self::EVENTS as $type => [$publisher]) {
+            if (\in_array($account, self::PUBLISHERS, true)) {
+                $create = fn () => $this->createDelayQueue($account, $account, ['x-dead-letter-exchange' => "events_$account", 'x-dead-letter-routing-key' => $type]);
+                $this->assertOnlyTheOwner($account, $publisher, $create, "$account crée une file de délai renvoyée avec la clé $type");
+            }
+        }
+        $this->createDelayQueue($account, $account);
     }
 
     /**
      * Un service peut encore faire entrer n'importe quelle clé dans son propre échangeur de publication, sans contrôle.
-     * Rien ne la relie alors à « events » : le message est mis de côté, ce qui prouve aussi qu'aucune file ne l'a reçu.
+     * Aucune file n'y est liée à cette clé : le message est mis de côté, ce qui prouve aussi qu'aucune ne l'a reçu.
      */
-    #[TestWith(['orders', 'stock.reserved.v1'])]
-    #[TestWith(['stock', 'payment.succeeded.v1'])]
-    #[TestWith(['payment', 'order.placed.v1'])]
-    public function testAForeignEventReachesNoService(string $account, string $foreignType): void
+    #[DataProvider('detours')]
+    public function testAForeignEventReachesNoService(string $account, string $ownType, string $detour): void
     {
-        $publisher = $this->exchange($this->channel($account), "events_$account");
-        $publisher->bind("delays_$account", $foreignType);
-        $body = $this->publish($account, "delays_$account", $foreignType);
-        self::assertSame($foreignType, $this->takeUnrouted($body)?->getRoutingKey(), 'Par une liaison entre échangeurs.');
-        $publisher->unbind("delays_$account", $foreignType);
+        foreach ($this->foreignTypes($account) as $foreignType) {
+            $body = $this->publishThrough($detour, $account, $foreignType, $foreignType);
+            self::assertSame($foreignType, $this->take('essais', 'unrouted', $body)?->getRoutingKey());
+        }
+    }
 
-        $queue = $this->createDelayQueue($account, $account, ['x-dead-letter-exchange' => "events_$account"]);
-        $this->queue($this->channel($account), $queue)->bind("delays_$account", $foreignType);
-        $body = $this->publish($account, "delays_$account", $foreignType);
-        self::assertSame($foreignType, $this->takeUnrouted($body)?->getRoutingKey(), 'Par une file de délai.');
-        $this->queue($this->channel($account), $queue)->delete();
+    /**
+     * RabbitMQ route aussi sur les clés des en-têtes CC et BCC, et ne les contrôle pas sur ces deux chemins.
+     */
+    #[DataProvider('extraRoutingKeys')]
+    public function testExtraRoutingKeysReachNoOtherService(string $account, string $ownType, string $detour, string $header, bool $ownTypeInHeader): void
+    {
+        [, $listeners] = self::EVENTS[$ownType];
+        $foreignTypes = $this->foreignTypes($account);
+
+        $body = $this->publishThrough($detour, $account, $ownType, $ownType);
+        self::assertSame($listeners, $this->receivers($body, $listeners), 'Témoin, sans clé étrangère.');
+
+        $body = $ownTypeInHeader
+            ? $this->publishThrough($detour, $account, $ownType, $foreignTypes[0], [$header => [$ownType, ...$foreignTypes]])
+            : $this->publishThrough($detour, $account, $ownType, $ownType, [$header => $foreignTypes]);
+        self::assertSame($listeners, $this->receivers($body, $listeners));
+    }
+
+    /**
+     * @return iterable<string, array{string, string, string, string, bool}>
+     */
+    public static function extraRoutingKeys(): iterable
+    {
+        foreach (self::detours() as $name => $detour) {
+            foreach (['CC', 'BCC'] as $header) {
+                yield "$name, types des autres dans $header" => [...$detour, $header, false];
+                yield "$name, son type et ceux des autres dans $header" => [...$detour, $header, true];
+            }
+        }
+    }
+
+    /**
+     * @return iterable<string, array{string, string, string}>
+     */
+    public static function detours(): iterable
+    {
+        foreach (['orders' => 'order.placed.v1', 'stock' => 'stock.reserved.v1', 'payment' => 'payment.succeeded.v1'] as $account => $ownType) {
+            foreach (['liaison entre échangeurs', 'file de délai'] as $detour) {
+                yield "$account, $detour" => [$account, $ownType, $detour];
+            }
+        }
     }
 
     #[DataProvider('services')]
@@ -256,8 +275,8 @@ final class BrokerTopologyTest extends TestCase
         $second = $this->publish('stock', 'events_stock', 'stock.unknown.v1');
 
         // Le second d'abord : chercher un message laisse les autres en place, car ils signalent un vrai défaut.
-        self::assertSame('stock.unknown.v1', $this->takeUnrouted($second)?->getRoutingKey());
-        self::assertSame('stock.unknown.v1', $this->takeUnrouted($first)?->getRoutingKey());
+        self::assertSame('stock.unknown.v1', $this->take('essais', 'unrouted', $second)?->getRoutingKey());
+        self::assertSame('stock.unknown.v1', $this->take('essais', 'unrouted', $first)?->getRoutingKey());
     }
 
     /**
@@ -320,14 +339,69 @@ final class BrokerTopologyTest extends TestCase
     }
 
     /**
+     * @param array<string, list<string>> $headers
+     *
      * @return string le corps du message, unique
      */
-    private function publish(string $account, string $exchange, string $routingKey): string
+    private function publish(string $account, string $exchange, string $routingKey, array $headers = []): string
     {
         $body = bin2hex(random_bytes(8));
-        $this->exchange($this->channel($account), $exchange)->publish($body, $routingKey, \AMQP_NOPARAM, ['delivery_mode' => 2]);
+        $this->exchange($this->channel($account), $exchange)->publish($body, $routingKey, \AMQP_NOPARAM, ['delivery_mode' => 2, 'headers' => $headers]);
 
         return $body;
+    }
+
+    /**
+     * Publie dans l'échangeur de délai du compte, relié à son échangeur de publication par l'un des deux chemins permis.
+     *
+     * @param array<string, list<string>> $headers
+     */
+    private function publishThrough(string $detour, string $account, string $bindingKey, string $routingKey, array $headers = []): string
+    {
+        if ('file de délai' === $detour) {
+            // Sans clé de renvoi, le message garde toutes les siennes.
+            $queue = $this->createDelayQueue($account, $account, ['x-dead-letter-exchange' => "events_$account"]);
+            $this->queue($this->channel($account), $queue)->bind("delays_$account", $bindingKey);
+            $body = $this->publish($account, "delays_$account", $routingKey, $headers);
+            $this->queue($this->channel($account), $queue)->unbind("delays_$account", $bindingKey);
+
+            return $body;
+        }
+
+        $publisher = $this->exchange($this->channel($account), "events_$account");
+        $publisher->bind("delays_$account", $bindingKey);
+        $body = $this->publish($account, "delays_$account", $routingKey, $headers);
+        $publisher->unbind("delays_$account", $bindingKey);
+
+        return $body;
+    }
+
+    /**
+     * @return non-empty-list<string>
+     */
+    private function foreignTypes(string $account): array
+    {
+        $types = array_keys(array_filter(self::EVENTS, static fn (array $event) => $event[0] !== $account));
+        self::assertNotEmpty($types);
+
+        return $types;
+    }
+
+    /**
+     * Retire ce message des files de service.
+     *
+     * @param list<string> $expected
+     *
+     * @return list<string> les services qui l'ont reçu, ceux qu'on attend d'abord
+     */
+    private function receivers(string $body, array $expected): array
+    {
+        $received = array_filter($expected, fn (string $service) => null !== $this->take($service, $service, $body));
+        // RabbitMQ sert toutes les files d'un même message au même instant, à quelques millisecondes près.
+        usleep(100000);
+        $others = array_filter(array_diff(self::SERVICES, $expected), fn (string $service) => null !== $this->take($service, $service, $body, 0));
+
+        return [...$received, ...$others];
     }
 
     private function peek(string $account, string $name): void
@@ -339,30 +413,29 @@ final class BrokerTopologyTest extends TestCase
     }
 
     /**
-     * Retire ce message de « unrouted », et remet les autres.
+     * Retire ce message de la file, et remet les autres.
      */
-    private function takeUnrouted(string $body): ?\AMQPEnvelope
+    private function take(string $account, string $name, string $body, int $seconds = 5): ?\AMQPEnvelope
     {
-        $queue = $this->queue($this->channel('essais'), 'unrouted');
-        $found = null;
+        $queue = $this->queue($this->channel($account), $name);
         $others = [];
-        $deadline = microtime(true) + 5;
-        while (null === $found && microtime(true) < $deadline) {
+        $deadline = microtime(true) + $seconds;
+        do {
             $message = $queue->get();
             if (null === $message) {
-                usleep(20000);
+                usleep(5000);
             } elseif ($message->getBody() === $body) {
                 $queue->ack((int) $message->getDeliveryTag());
-                $found = $message;
+                break;
             } else {
                 $others[] = (int) $message->getDeliveryTag();
             }
-        }
+        } while (null !== $message || microtime(true) < $deadline);
         foreach ($others as $tag) {
             $queue->nack($tag, \AMQP_REQUEUE);
         }
 
-        return $found;
+        return $message;
     }
 
     /**
@@ -372,7 +445,7 @@ final class BrokerTopologyTest extends TestCase
      */
     private function createDelayQueue(string $account, string $owner, ?array $deadLetter = null): string
     {
-        $name = "delay_events_{$owner}_1_essai_".bin2hex(random_bytes(4));
+        $name = "delay_{$owner}_1_essai_".bin2hex(random_bytes(4));
         $queue = $this->queue($this->channel($account), $name);
         $queue->setFlags(\AMQP_DURABLE);
         $queue->setArguments([
