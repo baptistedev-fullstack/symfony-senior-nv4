@@ -1,0 +1,84 @@
+# Développement et essais. Les mots de passe ci-dessous ne servent que sur cette machine :
+# RabbitMQ et PostgreSQL ne publient aucun port.
+name: senior-nv4
+
+# Un compte par service, plus « essais », qui surveille et ne sert qu'aux essais d'ensemble.
+x-amqp-passwords: &amqp-passwords
+  ORDERS_AMQP_PASSWORD: "${ORDERS_AMQP_PASSWORD:-orders-amqp-dev}"
+  STOCK_AMQP_PASSWORD: "${STOCK_AMQP_PASSWORD:-stock-amqp-dev}"
+  PAYMENT_AMQP_PASSWORD: "${PAYMENT_AMQP_PASSWORD:-payment-amqp-dev}"
+  NOTIFICATION_AMQP_PASSWORD: "${NOTIFICATION_AMQP_PASSWORD:-notification-amqp-dev}"
+  ESSAIS_AMQP_PASSWORD: "${ESSAIS_AMQP_PASSWORD:-essais-amqp-dev}"
+
+x-db-passwords: &db-passwords
+  ORDERS_DB_PASSWORD: "${ORDERS_DB_PASSWORD:-orders-db-dev}"
+  STOCK_DB_PASSWORD: "${STOCK_DB_PASSWORD:-stock-db-dev}"
+  PAYMENT_DB_PASSWORD: "${PAYMENT_DB_PASSWORD:-payment-db-dev}"
+  NOTIFICATION_DB_PASSWORD: "${NOTIFICATION_DB_PASSWORD:-notification-db-dev}"
+  ESSAIS_DB_PASSWORD: "${ESSAIS_DB_PASSWORD:-essais-db-dev}"
+
+x-dev: &dev
+  build:
+    context: .
+    target: dev
+  image: senior-nv4-dev
+
+services:
+  rabbitmq:
+    # rabbitmq:4-management-alpine (4.4.2)
+    image: rabbitmq@sha256:6d46b6db6905068152b2930d3301ec7a8ab5ed4b287e2c8f57f23c86a338cd5a
+    # Le nom de la machine fait partie du nom du nœud : s'il changeait, RabbitMQ ne retrouverait pas ses files.
+    hostname: rabbitmq
+    entrypoint: ["sh", "/infra/demarrer.sh"]
+    environment: *amqp-passwords
+    healthcheck:
+      # Les ports ne s'ouvrent qu'une fois les files et les comptes créés.
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "check_port_connectivity"]
+      interval: 30s
+      timeout: 10s
+      start_period: 60s
+      start_interval: 2s
+      retries: 3
+    volumes:
+      - ./infra/rabbitmq:/infra:ro
+      - rabbitmq_data:/var/lib/rabbitmq
+
+  postgres:
+    # postgres:16-alpine
+    image: postgres@sha256:20edbde7749f822887a1a022ad526fde0a47d6b2be9a8364433605cf65099416
+    # Une erreur garde son message, sans la requête ni la ligne refusée : elles peuvent porter un email ou une référence.
+    command: ["postgres", "-c", "log_min_error_statement=panic", "-c", "log_error_verbosity=terse"]
+    environment:
+      <<: *db-passwords
+      POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:-postgres-dev}"
+    healthcheck:
+      # Par le réseau : par le socket, la base répondrait pendant son initialisation, avant d'ouvrir son port.
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres"]
+      interval: 2s
+      timeout: 5s
+      retries: 30
+    volumes:
+      # Lu une seule fois, quand le volume est vide.
+      - ./infra/postgres/creer-bases.sh:/docker-entrypoint-initdb.d/creer-bases.sh:ro
+      - postgres_data:/var/lib/postgresql/data
+
+  # Reçoit tous les emails et n'en transmet aucun : http://127.0.0.1:8086
+  mailpit:
+    # axllent/mailpit:v1.35.1
+    image: axllent/mailpit@sha256:1f1a10999bb1ff72519f4d2693b1e08d878dd90f3beeb6abb5ecf1889f960721
+    ports:
+      - "127.0.0.1:${MAILPIT_PORT:-8086}:8025"
+
+  # Lancé à la demande : ./service system-tests vendor/bin/phpunit
+  system-tests:
+    <<: *dev
+    profiles: [tools]
+    environment:
+      <<: [*amqp-passwords, *db-passwords]
+    volumes:
+      - ./tools/system-tests:/app
+      - ./contracts:/contracts:ro
+
+volumes:
+  rabbitmq_data:
+  postgres_data:

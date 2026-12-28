@@ -1,0 +1,10 @@
+.git
+# Aucune clé ni valeur locale dans l'image.
+**/.env.local*
+**/.env.*.local
+**/config/secrets/**/*.decrypt.private.php
+**/var
+**/vendor
+# Copies numérotées d'iCloud : « .env.local 2 » échapperait aux règles ci-dessus.
+**/* [0-9]*
+**/.DS_Store

@@ -1,0 +1,27 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "title": "order.contact.v1",
+    "description": "Comment joindre le client. Seul Notification reçoit l'email et la référence.",
+    "type": "object",
+    "required": [
+        "orderId",
+        "reference",
+        "email"
+    ],
+    "properties": {
+        "orderId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Relie les messages d'une même commande. Ne donne aucun pouvoir."
+        },
+        "reference": {
+            "type": "string",
+            "pattern": "^C-",
+            "description": "Permet de voir et d'annuler la commande"
+        },
+        "email": {
+            "type": "string",
+            "format": "email"
+        }
+    }
+}

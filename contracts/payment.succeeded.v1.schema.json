@@ -1,0 +1,22 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "title": "payment.succeeded.v1",
+    "description": "L'argent est reçu à temps.",
+    "type": "object",
+    "required": [
+        "orderId",
+        "amountCents"
+    ],
+    "properties": {
+        "orderId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Relie les messages d'une même commande. Ne donne aucun pouvoir."
+        },
+        "amountCents": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Montant reçu, en centimes"
+        }
+    }
+}

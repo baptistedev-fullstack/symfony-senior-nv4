@@ -1,0 +1,61 @@
+{
+    "vhosts": [
+        {"name": "/"}
+    ],
+    "users": [
+        {"name": "orders", "password_hash": "@ORDERS_PASSWORD_HASH@", "hashing_algorithm": "rabbit_password_hashing_sha256", "tags": []},
+        {"name": "stock", "password_hash": "@STOCK_PASSWORD_HASH@", "hashing_algorithm": "rabbit_password_hashing_sha256", "tags": []},
+        {"name": "payment", "password_hash": "@PAYMENT_PASSWORD_HASH@", "hashing_algorithm": "rabbit_password_hashing_sha256", "tags": []},
+        {"name": "notification", "password_hash": "@NOTIFICATION_PASSWORD_HASH@", "hashing_algorithm": "rabbit_password_hashing_sha256", "tags": []}
+    ],
+    "permissions": [
+        {"user": "orders", "vhost": "/", "configure": "^delay_events_orders_", "write": "^(events|delays|retry_orders|delay_events_orders_.*)$", "read": "^(orders|delays|delay_events_orders_.*)$"},
+        {"user": "stock", "vhost": "/", "configure": "^delay_events_stock_", "write": "^(events|delays|retry_stock|delay_events_stock_.*)$", "read": "^(stock|delays|delay_events_stock_.*)$"},
+        {"user": "payment", "vhost": "/", "configure": "^delay_events_payment_", "write": "^(events|delays|retry_payment|delay_events_payment_.*)$", "read": "^(payment|delays|delay_events_payment_.*)$"},
+        {"user": "notification", "vhost": "/", "configure": "^delay_events_notification_", "write": "^(delays|retry_notification|delay_events_notification_.*)$", "read": "^(notification|delays|delay_events_notification_.*)$"}
+    ],
+    "topic_permissions": [
+        {"user": "orders", "vhost": "/", "exchange": "events", "write": "^order\\.", "read": "^$"},
+        {"user": "stock", "vhost": "/", "exchange": "events", "write": "^stock\\.", "read": "^$"},
+        {"user": "payment", "vhost": "/", "exchange": "events", "write": "^payment\\.", "read": "^$"}
+    ],
+    "exchanges": [
+        {"name": "events", "vhost": "/", "type": "topic", "durable": true, "auto_delete": false, "internal": false, "arguments": {"alternate-exchange": "unrouted"}},
+        {"name": "unrouted", "vhost": "/", "type": "fanout", "durable": true, "auto_delete": false, "internal": false, "arguments": {}},
+        {"name": "delays", "vhost": "/", "type": "direct", "durable": true, "auto_delete": false, "internal": false, "arguments": {}},
+        {"name": "retry_orders", "vhost": "/", "type": "fanout", "durable": true, "auto_delete": false, "internal": false, "arguments": {}},
+        {"name": "retry_stock", "vhost": "/", "type": "fanout", "durable": true, "auto_delete": false, "internal": false, "arguments": {}},
+        {"name": "retry_payment", "vhost": "/", "type": "fanout", "durable": true, "auto_delete": false, "internal": false, "arguments": {}},
+        {"name": "retry_notification", "vhost": "/", "type": "fanout", "durable": true, "auto_delete": false, "internal": false, "arguments": {}}
+    ],
+    "queues": [
+        {"name": "orders", "vhost": "/", "durable": true, "auto_delete": false, "arguments": {"x-queue-type": "quorum", "x-delivery-limit": -1}},
+        {"name": "stock", "vhost": "/", "durable": true, "auto_delete": false, "arguments": {"x-queue-type": "quorum", "x-delivery-limit": -1}},
+        {"name": "payment", "vhost": "/", "durable": true, "auto_delete": false, "arguments": {"x-queue-type": "quorum", "x-delivery-limit": -1}},
+        {"name": "notification", "vhost": "/", "durable": true, "auto_delete": false, "arguments": {"x-queue-type": "quorum", "x-delivery-limit": -1}},
+        {"name": "unrouted", "vhost": "/", "durable": true, "auto_delete": false, "arguments": {"x-queue-type": "quorum", "x-delivery-limit": -1}}
+    ],
+    "bindings": [
+        {"source": "events", "vhost": "/", "destination": "orders", "destination_type": "queue", "routing_key": "stock.refused.v1", "arguments": {}},
+        {"source": "events", "vhost": "/", "destination": "orders", "destination_type": "queue", "routing_key": "payment.requested.v1", "arguments": {}},
+        {"source": "events", "vhost": "/", "destination": "orders", "destination_type": "queue", "routing_key": "payment.succeeded.v1", "arguments": {}},
+        {"source": "events", "vhost": "/", "destination": "orders", "destination_type": "queue", "routing_key": "payment.failed.v1", "arguments": {}},
+        {"source": "events", "vhost": "/", "destination": "orders", "destination_type": "queue", "routing_key": "payment.refunded.v1", "arguments": {}},
+        {"source": "events", "vhost": "/", "destination": "stock", "destination_type": "queue", "routing_key": "order.placed.v1", "arguments": {}},
+        {"source": "events", "vhost": "/", "destination": "stock", "destination_type": "queue", "routing_key": "payment.failed.v1", "arguments": {}},
+        {"source": "events", "vhost": "/", "destination": "stock", "destination_type": "queue", "routing_key": "order.cancelled.v1", "arguments": {}},
+        {"source": "events", "vhost": "/", "destination": "payment", "destination_type": "queue", "routing_key": "order.placed.v1", "arguments": {}},
+        {"source": "events", "vhost": "/", "destination": "payment", "destination_type": "queue", "routing_key": "stock.reserved.v1", "arguments": {}},
+        {"source": "events", "vhost": "/", "destination": "payment", "destination_type": "queue", "routing_key": "order.cancelled.v1", "arguments": {}},
+        {"source": "events", "vhost": "/", "destination": "notification", "destination_type": "queue", "routing_key": "order.contact.v1", "arguments": {}},
+        {"source": "events", "vhost": "/", "destination": "notification", "destination_type": "queue", "routing_key": "payment.refunded.v1", "arguments": {}},
+        {"source": "events", "vhost": "/", "destination": "notification", "destination_type": "queue", "routing_key": "order.confirmed.v1", "arguments": {}},
+        {"source": "events", "vhost": "/", "destination": "notification", "destination_type": "queue", "routing_key": "order.refused.v1", "arguments": {}},
+        {"source": "events", "vhost": "/", "destination": "notification", "destination_type": "queue", "routing_key": "order.cancelled.v1", "arguments": {}},
+        {"source": "retry_orders", "vhost": "/", "destination": "orders", "destination_type": "queue", "routing_key": "", "arguments": {}},
+        {"source": "retry_stock", "vhost": "/", "destination": "stock", "destination_type": "queue", "routing_key": "", "arguments": {}},
+        {"source": "retry_payment", "vhost": "/", "destination": "payment", "destination_type": "queue", "routing_key": "", "arguments": {}},
+        {"source": "retry_notification", "vhost": "/", "destination": "notification", "destination_type": "queue", "routing_key": "", "arguments": {}},
+        {"source": "unrouted", "vhost": "/", "destination": "unrouted", "destination_type": "queue", "routing_key": "", "arguments": {}}
+    ]
+}

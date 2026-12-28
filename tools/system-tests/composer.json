@@ -1,0 +1,41 @@
+{
+    "name": "baptistedev-fullstack/symfony-senior-nv4-system-tests",
+    "description": "Formation Symfony 8.2, Senior Nv4 : essais de l'ensemble des services",
+    "type": "project",
+    "license": "MIT",
+    "minimum-stability": "stable",
+    "require": {
+        "php": ">=8.5.14",
+        "ext-amqp": "*",
+        "ext-pdo_pgsql": "*",
+        "opis/json-schema": "^2.6",
+        "symfony/http-client": "8.2.*",
+        "symfony/process": "8.2.*",
+        "symfony/yaml": "8.2.*"
+    },
+    "config": {
+        "platform": {
+            "php": "8.5.14"
+        },
+        "sort-packages": true,
+        "bump-after-update": true
+    },
+    "prefer-stable": true,
+    "require-dev": {
+        "friendsofphp/php-cs-fixer": "^3.95",
+        "phpstan/phpstan": "^2.4",
+        "phpunit/phpunit": "^13.5"
+    },
+    "autoload-dev": {
+        "psr-4": {
+            "App\\Tests\\": "tests/"
+        }
+    },
+    "scripts": {
+        "test": "phpunit",
+        "qualite": [
+            "php-cs-fixer check --diff",
+            "phpstan analyse --no-progress --memory-limit=512M"
+        ]
+    }
+}
