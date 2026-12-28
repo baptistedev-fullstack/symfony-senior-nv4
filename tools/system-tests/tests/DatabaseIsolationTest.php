@@ -10,12 +10,16 @@ final class DatabaseIsolationTest extends TestCase
     private const SERVICES = ['orders', 'stock', 'payment', 'notification'];
 
     #[DataProvider('accounts')]
-    public function testADatabaseAccountOpensOnlyItsDatabase(string $account): void
+    public function testADatabaseAccountOpensOnlyItsDatabases(string $account): void
     {
-        self::assertSame($account, $this->read($this->open($account, $account), 'SELECT current_database()'));
+        $own = [$account, $account.'_test'];
+        foreach ($own as $database) {
+            self::assertSame($database, $this->read($this->open($account, $database), 'SELECT current_database()'));
+        }
 
         // « postgres » et « template1 » sont ouvertes à tous dans une installation neuve.
-        foreach (array_diff([...self::SERVICES, 'postgres', 'template1'], [$account]) as $database) {
+        $databases = [...self::SERVICES, ...array_map(static fn (string $service): string => $service.'_test', self::SERVICES), 'postgres', 'template1'];
+        foreach (array_diff($databases, $own) as $database) {
             try {
                 $this->open($account, $database);
             } catch (\PDOException $e) {

@@ -19,9 +19,17 @@ done
 
 sql --command 'REVOKE ALL ON DATABASE postgres, template1 FROM PUBLIC'
 
-# Le compte des essais d'ensemble n'existe que si son mot de passe est donné : jamais par défaut en production.
+# Le compte des essais d'ensemble et les bases de test n'existent que si ce mot de passe est donné : jamais par défaut en production.
 if [ -n "${ESSAIS_DB_PASSWORD:-}" ]; then
     sql --set password="$ESSAIS_DB_PASSWORD" <<'SQL'
 CREATE ROLE essais LOGIN PASSWORD :'password';
 SQL
+
+    # Les tests d'un service ont leur propre base : son compte n'a pas le droit d'en créer.
+    for service in orders stock payment notification; do
+        sql --set name="$service" --set test="${service}_test" <<'SQL'
+CREATE DATABASE :"test" OWNER :"name";
+REVOKE ALL ON DATABASE :"test" FROM PUBLIC;
+SQL
+    done
 fi
