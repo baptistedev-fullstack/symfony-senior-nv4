@@ -187,6 +187,21 @@ final class BrokerTopologyTest extends TestCase
         }
     }
 
+    /**
+     * Lier une file exige d'y écrire : avec ce droit, un service ferait entrer n'importe quel type chez un autre.
+     */
+    #[DataProvider('services')]
+    public function testAServiceLinksNoServiceQueue(string $account): void
+    {
+        $key = "delay_{$account}_essai";
+        foreach (self::SERVICES as $queue) {
+            // Même la sienne : RabbitMQ crée toutes ces liaisons à son démarrage.
+            $this->assertForbidden($account, fn () => $this->queue($this->channel($account), $queue)->bind("delays_$account", $key), "$account lie la file $queue");
+        }
+
+        $this->queue($this->channel($account), $this->createDelayQueue($account, $account))->bind("delays_$account", $key);
+    }
+
     #[DataProvider('services')]
     public function testADelayQueueSendsBackOnlyToItsOwnExchanges(string $account): void
     {
