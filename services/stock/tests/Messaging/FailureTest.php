@@ -24,6 +24,8 @@ final class FailureTest extends KernelTestCase
     private const ORDER = '0197a3c2-5d4e-7b1f-8a60-3c9d2e7f4b15';
     private const OTHER_ORDER = '0197a3c2-5d4e-7b1f-8a60-3c9d2e7f4b16';
 
+    private const READABLE = ['orderId' => self::ORDER, 'items' => [['ref' => 'TASSE', 'quantity' => 1]], 'totalCents' => 800];
+
     private InterruptedTransaction $transaction;
 
     protected function setUp(): void
@@ -56,11 +58,14 @@ final class FailureTest extends KernelTestCase
     #[TestWith(['order.placed.v1', '{"orderId": "0197a3c2'], 'JSON coupé')]
     #[TestWith(['order.placed.v1', ['orderId' => self::ORDER]], 'propriété absente')]
     #[TestWith(['order.placed.v1', ['orderId' => self::ORDER, 'items' => [['ref' => 'TASSE', 'quantity' => 1], ['ref' => 'BOL']]]], 'article sans quantité')]
-    #[TestWith(['order.unknown.v1', ['orderId' => self::ORDER]], 'type inconnu')]
-    #[TestWith(['autre.v1', ['orderId' => self::ORDER]], 'type sans propriétaire')]
-    public function testAnUnreadableMessageEndsInFailedAndTheNextIsHandled(string $type, array|string $body): void
+    #[TestWith(['order.placed.v1', ''], 'corps vide')]
+    #[TestWith(['order.placed.v1', "\xFF\x00"], 'corps que PostgreSQL ne peut pas garder')]
+    #[TestWith(['order.placed.v1', self::READABLE, "\xFF"], 'identifiant que PostgreSQL ne peut pas garder')]
+    #[TestWith(['order.nouveau.v2', ['orderId' => self::ORDER]], 'type inconnu, de la famille de son auteur')]
+    #[TestWith(['order.placed.v1[]', '[]'], 'liste, alors qu’un message est un objet')]
+    public function testAnUnreadableMessageEndsInFailedAndTheNextIsHandled(string $type, array|string $body, ?string $messageId = null): void
     {
-        self::queue($type, $body);
+        self::queue($type, $body, $messageId);
         self::queue('order.placed.v1', self::orderPlaced(self::OTHER_ORDER, ['TASSE' => 2]));
 
         self::assertNotNull(self::work());

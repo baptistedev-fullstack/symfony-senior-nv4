@@ -49,12 +49,11 @@ final class RefuseForgedEvent implements MiddlewareInterface
 
         $author = $delivery?->getUserId();
         $message = $envelope->getMessage();
-        $unreadable = $message instanceof MessageDecodingFailedException;
-        $type = $unreadable ? $message->encodedEnvelope['headers']['type'] ?? '' : self::typeOf($message);
-        $owner = self::OWNERS[strstr($type, '.', true)] ?? null;
+        $type = $message instanceof MessageDecodingFailedException ? $message->encodedEnvelope['headers']['type'] ?? '' : self::typeOf($message);
+        $type = \is_string($type) ? $type : '';
 
-        // Un type inconnu n'a pas de propriétaire. Il est illisible, donc sans effet : c'est une erreur ordinaire.
-        if (null === $author || ($author !== $owner && !($unreadable && null === $owner))) {
+        // Refusé par défaut, même illisible : la relance, faite sous le nom de ce service, pourrait le rendre lisible.
+        if (null === $author || $author !== (self::OWNERS[strstr($type, '.', true)] ?? null)) {
             throw new ForgedEvent(\sprintf('Le compte « %s » ne peut pas publier « %s ».', $author ?? 'inconnu', $type));
         }
     }
@@ -72,7 +71,7 @@ final class RefuseForgedEvent implements MiddlewareInterface
     }
 
     /**
-     * Le type de la classe lue, et non celui de l'en-tête : le sérialiseur accepte aussi un nom de classe.
+     * Le type de la classe lue, et non celui de l'en-tête : c'est elle qui choisit le handler.
      */
     private static function typeOf(object $message): string
     {

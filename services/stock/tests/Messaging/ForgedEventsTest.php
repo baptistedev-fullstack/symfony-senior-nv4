@@ -5,10 +5,16 @@ namespace App\Tests\Messaging;
 use App\Infrastructure\Messaging\ForgedEvent;
 use App\Infrastructure\Messaging\Incoming\OrderedItem;
 use App\Infrastructure\Messaging\Incoming\OrderPlaced;
+use App\Infrastructure\Messaging\RefuseForgedEvent;
+use App\Tests\Support\Broker;
 use App\Tests\Support\ReceivesEvents;
 use App\Tests\Support\StockState;
 use PHPUnit\Framework\Attributes\TestWith;
 use Symfony\Bundle\FrameworkBundle\Test\KernelTestCase;
+use Symfony\Component\Messenger\Exception\MessageDecodingFailedException;
+use Symfony\Component\Messenger\MessageBus;
+use Symfony\Component\Messenger\MessageBusInterface;
+use Symfony\Component\Messenger\Middleware\TraceableMiddleware;
 
 /**
  * RabbitMQ garantit le compte qui publie, pas le type écrit dans le message. Le service compare les deux.
@@ -22,6 +28,17 @@ final class ForgedEventsTest extends KernelTestCase
     protected function setUp(): void
     {
         self::openStock(['TASSE' => 5]);
+    }
+
+    /** Un message reçu va au bus par défaut. Un service qui aurait plusieurs bus doit y garder ce contrôle. */
+    public function testTheDefaultBusStartsWithThisControl(): void
+    {
+        $bus = self::getContainer()->get(MessageBusInterface::class);
+        $middlewares = iterator_to_array((new \ReflectionProperty(MessageBus::class, 'middlewareAggregate'))->getValue($bus)->getIterator(), false);
+        // Le chronomètre du mode debug, puis notre faux RabbitMQ : aucun des deux n'existe en production.
+        $real = array_filter($middlewares, static fn (object $middleware): bool => !$middleware instanceof TraceableMiddleware && !$middleware instanceof Broker);
+
+        self::assertInstanceOf(RefuseForgedEvent::class, array_first($real));
     }
 
     #[TestWith(['order.placed.v1', 'payment'], 'type d’un autre')]
@@ -45,12 +62,32 @@ final class ForgedEventsTest extends KernelTestCase
     /** Il pourrait devenir lisible après une mise à jour : son auteur compte dès maintenant. */
     #[TestWith(['order.placed.v1', 'payment'])]
     #[TestWith(['order.placed.v1', null])]
-    #[TestWith(['autre.v1', null])]
-    public function testAnUnreadableForgeryIsAForgery(string $type, ?string $account): void
+    #[TestWith(['autre.v1', 'orders'], 'type sans propriétaire')]
+    #[TestWith(['int', 'orders', '5'], 'nombre, alors qu’un message est un objet')]
+    #[TestWith([['order.placed.v1'], 'orders'], 'type qui n’est pas un texte')]
+    public function testAnUnreadableForgeryIsAForgery(mixed $type, ?string $account, string $body = '{"orderId"'): void
     {
-        self::queue($type, '{"orderId"');
+        self::queue($type, $body);
 
         self::assertInstanceOf(ForgedEvent::class, self::work($account, limit: 1));
+        self::assertEquals(new StockState(['TASSE' => 5], failed: 1), self::state());
+    }
+
+    /** Le service réécrit l'en-tête mal formé en relançant : illisible au premier essai, le faux ne le serait plus au second. */
+    public function testAForgeryCannotBecomeReadableWhenRetried(): void
+    {
+        self::queue(OrderPlaced::class, self::orderPlaced(self::ORDER, ['TASSE' => 2]), more: [
+            'X-Message-Stamp-Symfony\Component\Messenger\Stamp\RedeliveryStamp' => 'mal formé',
+            // Gardé dans « failed », il enverrait le rejeu vers un bus inconnu, donc loin de ce contrôle.
+            'X-Message-Stamp-Symfony\Component\Messenger\Stamp\BusNameStamp' => '[{"busName":"inconnu"}]',
+        ]);
+
+        self::assertInstanceOf(ForgedEvent::class, self::work('payment'));
+        self::assertEquals(new StockState(['TASSE' => 5], failed: 1), self::state());
+
+        self::retryFailed();
+
+        self::assertEquals(new StockState(['TASSE' => 5]), self::state());
     }
 
     /**
@@ -65,6 +102,17 @@ final class ForgedEventsTest extends KernelTestCase
         self::queue($type, $body);
 
         self::assertInstanceOf(ForgedEvent::class, self::work('orders', limit: 1));
+    }
+
+    /** Construire un objet peut déjà avoir un effet, et l'auteur n'est contrôlé qu'après. */
+    public function testAClassNameBuildsNothing(): void
+    {
+        $read = self::getContainer()->get('messenger.transport.interop_serializer')->decode([
+            'body' => '{"ref":"TASSE","quantity":1}',
+            'headers' => ['type' => OrderedItem::class],
+        ]);
+
+        self::assertInstanceOf(MessageDecodingFailedException::class, $read->getMessage());
     }
 
     #[TestWith(['order.cancelled.v1', 'orders'])]

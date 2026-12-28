@@ -118,15 +118,6 @@
             "AGENTS.md"
         ]
     },
-    "symfony/maker-bundle": {
-        "version": "1.68",
-        "recipe": {
-            "repo": "github.com/symfony/recipes",
-            "branch": "main",
-            "version": "1.0",
-            "ref": "fadbfe33303a76e25cb63401050439aa9b1a9c7f"
-        }
-    },
     "symfony/messenger": {
         "version": "8.2",
         "recipe": {
@@ -190,17 +181,5 @@
             "version": "7.0",
             "ref": "0df5844274d871b37fc3816c57a768ffc60a43a5"
         }
-    },
-    "symfony/validator": {
-        "version": "8.2",
-        "recipe": {
-            "repo": "github.com/symfony/recipes",
-            "branch": "main",
-            "version": "8.2",
-            "ref": "06ad4500705d987fa871ffb4ad04cea68870371e"
-        },
-        "files": [
-            "config/packages/validator.yaml"
-        ]
     }
 }

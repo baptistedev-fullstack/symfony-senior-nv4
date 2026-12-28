@@ -187,25 +187,6 @@ use Symfony\Component\Config\Loader\ParamConfigurator as Param;
  *         include_built_in_encoders?: bool|Param, // Whether to include the built-in encoders // Resolved at compile time // Default: true
  *     }>,
  * }
- * @psalm-type ValidationConfig = bool|array{
- *     enabled?: bool|Param, // Resolved at compile time // Default: true
- *     enable_attributes?: bool|Param, // Resolved at compile time // Default: true
- *     static_method?: Param|string|list<scalar|Param|null>,
- *     translation_domain?: scalar|Param|null, // Default: "validators"
- *     email_validation_mode?: "html5"|"html5-allow-no-tld"|"strict"|Param, // Default: "html5"
- *     mapping?: array{
- *         paths?: list<scalar|Param|null>,
- *     },
- *     not_compromised_password?: bool|array{
- *         enabled?: bool|Param|null, // When disabled, compromised passwords will be accepted as valid. Defaults to false when "framework.test" is enabled, to true otherwise. // Resolved at compile time // Default: null
- *         endpoint?: scalar|Param|null, // API endpoint for the NotCompromisedPassword Validator. // Default: null
- *     },
- *     disable_translation?: bool|Param, // Resolved at compile time // Default: false
- *     property_metadata_existence_check?: bool|Param, // When enabled, validateProperty() and validatePropertyValue() throw an exception if no metadata is found for the given property. // Resolved at compile time // Default: false
- *     auto_mapping?: array<array{ // Default: []
- *         services?: list<scalar|Param|null>,
- *     }>,
- * }
  * @psalm-type MessengerConfig = bool|array{
  *     enabled?: bool|Param, // Resolved at compile time // Default: true
  *     routing?: array<Param|string|list<scalar|Param|null>>,
@@ -380,7 +361,7 @@ use Symfony\Component\Config\Loader\ParamConfigurator as Param;
  *     assets?: mixed,
  *     asset_mapper?: mixed,
  *     translator?: mixed,
- *     validation?: ValidationConfig,
+ *     validation?: mixed,
  *     serializer?: SerializerConfig,
  *     property_access?: PropertyAccessConfig,
  *     type_info?: TypeInfoConfig,
@@ -1002,7 +983,6 @@ use Symfony\Component\Config\Loader\ParamConfigurator as Param;
  *     router?: RouterConfig,
  *     cache?: CacheConfig,
  *     serializer?: SerializerConfig,
- *     validation?: ValidationConfig,
  *     messenger?: MessengerConfig,
  *     type_info?: TypeInfoConfig,
  *     property_access?: PropertyAccessConfig,
@@ -1019,7 +999,6 @@ use Symfony\Component\Config\Loader\ParamConfigurator as Param;
  *         router?: RouterConfig,
  *         cache?: CacheConfig,
  *         serializer?: SerializerConfig,
- *         validation?: ValidationConfig,
  *         messenger?: MessengerConfig,
  *         type_info?: TypeInfoConfig,
  *         property_access?: PropertyAccessConfig,
@@ -1037,7 +1016,6 @@ use Symfony\Component\Config\Loader\ParamConfigurator as Param;
  *         router?: RouterConfig,
  *         cache?: CacheConfig,
  *         serializer?: SerializerConfig,
- *         validation?: ValidationConfig,
  *         messenger?: MessengerConfig,
  *         type_info?: TypeInfoConfig,
  *         property_access?: PropertyAccessConfig,
@@ -1055,7 +1033,6 @@ use Symfony\Component\Config\Loader\ParamConfigurator as Param;
  *         router?: RouterConfig,
  *         cache?: CacheConfig,
  *         serializer?: SerializerConfig,
- *         validation?: ValidationConfig,
  *         messenger?: MessengerConfig,
  *         type_info?: TypeInfoConfig,
  *         property_access?: PropertyAccessConfig,
