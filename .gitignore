@@ -1,0 +1,9 @@
+.DS_Store
+
+# Valeurs locales, dans tous les sous-dossiers.
+.env.local
+.env.local.php
+.env.*.local
+
+# Toujours en dernière ligne : ignore toutes les clés de déchiffrement, dans tous les sous-dossiers.
+**/config/secrets/**/*.decrypt.private.php
