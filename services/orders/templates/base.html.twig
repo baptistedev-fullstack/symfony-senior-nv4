@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<html lang="fr">
+    <head>
+        <meta charset="UTF-8">
+        <meta name="viewport" content="width=device-width, initial-scale=1">
+        <meta name="robots" content="noindex">
+        <title>{% block title %}Boutique{% endblock %}</title>
+        <link rel="icon" href="data:,">
+        <link rel="stylesheet" href="/style.css">
+    </head>
+    <body>
+        <a class="skip" href="#contenu">Aller au contenu</a>
+        <header>
+            <nav aria-label="Boutique">
+                <a href="{{ path('app_shop') }}">Commander</a>
+            </nav>
+        </header>
+        <main id="contenu" tabindex="-1">
+            {% block body %}{% endblock %}
+        </main>
+    </body>
+</html>

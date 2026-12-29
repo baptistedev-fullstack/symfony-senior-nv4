@@ -125,16 +125,31 @@ services:
       test: ["CMD", "php", "bin/console", "messenger:stats", "incoming"]
     depends_on: *worker-needs
 
-  # Lancé à la demande : ./service orders composer test. Le service web viendra le sortir de ce profil.
+  # Les pages de la boutique : http://127.0.0.1:8084. Il n'attend pas RabbitMQ : on commande aussi sans lui.
   orders:
     <<: *dev
-    profiles: [tools]
     environment: &orders-env
       DATABASE_URL: "postgresql://orders:${ORDERS_DB_PASSWORD:-orders-db-dev}@postgres:5432/orders?serverVersion=16&charset=utf8"
       MESSENGER_AMQP_DSN: "amqp://orders:${ORDERS_AMQP_PASSWORD:-orders-amqp-dev}@rabbitmq:5672/%2f"
+      # L'adresse de la boutique et celle de la banque, telles que le navigateur les voit.
+      DEFAULT_URI: "http://127.0.0.1:${ORDERS_PORT:-8084}"
+      BANK_PUBLIC_URL: "${BANK_PUBLIC_URL:-http://127.0.0.1:8085}"
     volumes:
       - ./services/orders:/app
       - ./contracts:/contracts:ro
+    ports:
+      - "127.0.0.1:${ORDERS_PORT:-8084}:8080"
+    restart: unless-stopped
+    # PHP répond, sans toucher la base : une panne de la base ne doit pas faire redémarrer un site sain.
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "--silent", "--max-time", "4", "--output", "/dev/null", "http://127.0.0.1:8080/sante/vivant"]
+      interval: 30s
+      timeout: 5s
+      start_period: 20s
+      start_interval: 1s
+      retries: 3
+    depends_on:
+      orders-migrate: { condition: service_completed_successfully }
 
   orders-migrate:
     <<: *dev

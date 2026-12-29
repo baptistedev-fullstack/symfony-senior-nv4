@@ -1,0 +1,64 @@
+{% extends 'base.html.twig' %}
+
+{% block title %}Votre commande{% endblock %}
+
+{% block body %}
+    <h1>Commande <span class="reference">{{ order.reference }}</span></h1>
+
+    {% if error %}
+        <p class="error" role="alert">{{ error }}</p>
+    {% endif %}
+
+    {# Un signe et des mots : l'état ne se lit pas qu'à la couleur. #}
+    {% set status = order.status.value %}
+    {% set refunded = order.refund ? order.refund.cents|euros ~ ' remboursés' %}
+    <p class="status {{ status }}">
+        {% if status == 'checking' %}
+            <span aria-hidden="true">⟳</span> vérification du stock. Rechargez la page.
+        {% elseif status == 'to_pay' and expired %}
+            <span aria-hidden="true">⟳</span> délai dépassé, vérification en cours
+        {% elseif status == 'to_pay' %}
+            <span aria-hidden="true">€</span> {{ order.total.cents|euros }} à payer avant {{ order.paymentRequest.deadline|date('H:i', 'Europe/Paris') }}
+        {% elseif status == 'confirmed' %}
+            <span aria-hidden="true">✓</span> confirmée
+        {% elseif status == 'cancelled' %}
+            <span aria-hidden="true">↩</span> annulée, {{ refunded ?: 'remboursement en cours' }}
+        {% elseif order.reason.value == 'stock' %}
+            {% set names = {} %}
+            {% for line in order.lines %}{% set names = names|merge({(line.ref): line.name}) %}{% endfor %}
+            <span aria-hidden="true">✗</span> refusée : {% for shortage in order.shortages %}il reste {{ shortage.available }} « {{ names[shortage.ref] }} », vous en demandiez {{ shortage.wanted }}{% if not loop.last %} ; {% endif %}{% endfor %}
+        {% else %}
+            <span aria-hidden="true">✗</span> refusée : {{ {declined: 'paiement refusé', expired: 'délai dépassé', unreachable: 'banque injoignable'}[order.reason.value] }}
+        {% endif %}
+    </p>
+    {# Les messages peuvent se croiser : un remboursement s'affiche dans tous les états. #}
+    {% if refunded and status != 'cancelled' %}
+        <p><span aria-hidden="true">↩</span> {{ refunded }}</p>
+    {% endif %}
+
+    {% if pay_url %}
+        <p><a class="button" href="{{ pay_url }}">Payer</a></p>
+    {% elseif status == 'to_pay' and not expired %}
+        <p class="error">Le lien de paiement est inutilisable.</p>
+    {% endif %}
+
+    <ul class="list">
+        {% for line in order.lines %}
+            <li>
+                <h2>{{ line.name }}</h2>
+                <p class="sum"><span>{{ line.quantity }} × {{ line.unitPrice.cents|euros }}</span> <span>{{ line.total.cents|euros }}</span></p>
+            </li>
+        {% endfor %}
+    </ul>
+    <p class="sum total"><span>Total</span> <span>{{ order.total.cents|euros }}</span></p>
+    <p>Gardez l’adresse de cette page pour retrouver la commande.</p>
+
+    {% if cancellable %}
+        <form method="post" action="{{ path('app_order_cancel', {reference: order.reference}) }}">
+            <input type="hidden" name="_token" value="{{ csrf_token('submit') }}">
+            <button type="submit">Annuler<span class="hidden"> la commande</span></button>
+        </form>
+    {% elseif status == 'confirmed' %}
+        <p>L’annulation n’est plus possible : elle l’était pendant 24 heures.</p>
+    {% endif %}
+{% endblock %}

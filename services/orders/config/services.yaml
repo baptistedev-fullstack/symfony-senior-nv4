@@ -14,5 +14,6 @@ when@test:
     services:
         # Les ports et les cas d'usage tels que l'application les branche, pour les tests.
         App\Tests\Support\Ports: { autowire: true, public: true }
+        Monolog\Handler\TestHandler: { public: true }
         # Dit qui a publié, ce que le transport en mémoire ignore.
         App\Tests\Support\Broker: { autoconfigure: true, public: true }

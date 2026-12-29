@@ -9,6 +9,8 @@ FROM dunglas/frankenphp@sha256:844173728f930a0d5ce86a2b75255b32966b57842f2a302c6
 RUN install-php-extensions amqp intl opcache pcntl pdo_pgsql
 
 COPY docker/php.ini $PHP_INI_DIR/conf.d/zz-app.ini
+# Les services sans page ne lancent pas le serveur web.
+COPY docker/Caddyfile /etc/frankenphp/Caddyfile
 
 WORKDIR /app
 

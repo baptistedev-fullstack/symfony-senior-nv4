@@ -27,4 +27,5 @@ if ! grep -qx -- "$name" <<<"$available"; then
     exit 1
 fi
 
-exec "${compose[@]}" run --rm "$name" "$@"
+# Sans les dépendances : « composer install » doit marcher avant que la base ait son schéma.
+exec "${compose[@]}" run --rm --no-deps "$name" "$@"
