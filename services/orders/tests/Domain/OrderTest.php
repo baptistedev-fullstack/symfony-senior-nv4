@@ -278,7 +278,7 @@ final class OrderTest extends TestCase
         $at = new \DateTimeImmutable('2026-12-28 14:00 UTC');
 
         $order->recordRefund(1600, $at);
-        $order->recordRefund(999, $at->modify('+1 hour'));
+        $order->recordRefund(1600, $at->modify('+1 hour'));
 
         self::assertEquals(new Refund(1600, $at), $order->refund());
         self::assertSame($status, $order->status());
@@ -293,12 +293,37 @@ final class OrderTest extends TestCase
         }
     }
 
-    #[TestWith([0])]
-    #[TestWith([-1])]
-    public function testARefundIsPositive(int $cents): void
+    /** Le remboursement partiel n'existe pas : une autre somme est une anomalie, même après un premier remboursement. */
+    #[TestWith([0, false])]
+    #[TestWith([-1, false])]
+    #[TestWith([1599, false])]
+    #[TestWith([1601, false])]
+    #[TestWith([999, true])]
+    public function testARefundIsTheWholeTotal(int $cents, bool $alreadyRefunded): void
     {
-        $this->expectException(\InvalidArgumentException::class);
-        self::orderIn(OrderStatus::Refused)->recordRefund($cents, new \DateTimeImmutable());
+        $order = self::orderIn(OrderStatus::Refused);
+        if ($alreadyRefunded) {
+            $order->recordRefund(1600, self::deadline());
+        }
+        $before = self::snapshot($order);
+
+        try {
+            $order->recordRefund($cents, new \DateTimeImmutable());
+            self::fail('La somme a été acceptée.');
+        } catch (ContradictoryAnswer) {
+            self::assertEquals($before, self::snapshot($order));
+        }
+    }
+
+    /** La base ne garde que la seconde : la commande aussi, sinon l'annulation fermerait avant 24 heures. */
+    public function testTheTimeOfAnOrderIsKeptToTheSecond(): void
+    {
+        $order = Order::place(self::ID, 'C-0001', self::FORM, ['TASSE' => 2], new \DateTimeImmutable('2026-12-28 12:00:00.900000 UTC'));
+        $order->confirm();
+
+        self::assertEquals(new \DateTimeImmutable('2026-12-28 12:00:00 UTC'), $order->placedAt);
+        self::assertTrue($order->canBeCancelled(new \DateTimeImmutable('2026-12-29 12:00:00 UTC')));
+        self::assertFalse($order->canBeCancelled(new \DateTimeImmutable('2026-12-29 12:00:00.000001 UTC')));
     }
 
     #[TestWith(['+24 hours', true])]
@@ -369,6 +394,8 @@ final class OrderTest extends TestCase
         yield 'confirmée avec une raison' => [['status' => OrderStatus::Confirmed, 'reason' => RefusalReason::Declined]];
         yield 'refusée par le stock sans manque' => [['status' => OrderStatus::Refused, 'reason' => RefusalReason::Stock]];
         yield 'refusée par la banque avec un manque' => [['status' => OrderStatus::Refused, 'reason' => RefusalReason::Declined, 'shortages' => [new Shortage('TASSE', 2, 1)]]];
+        yield 'remboursement partiel' => [['refund' => new Refund(1599, self::deadline())]];
+        yield 'remboursement au-delà du total' => [['refund' => new Refund(1601, self::deadline())]];
         yield 'manque d’une autre quantité' => [['status' => OrderStatus::Refused, 'reason' => RefusalReason::Stock, 'shortages' => [new Shortage('TASSE', 3, 1)]]];
     }
 

@@ -39,6 +39,7 @@ final class CorruptedRowsTest extends KernelTestCase
         yield 'montant remboursé sans date' => ['refunded_cents = 1600'];
         yield 'date de remboursement sans montant' => ['refunded_at = now()'];
         yield 'remboursement de zéro' => ['refunded_cents = 0, refunded_at = now()'];
+        yield 'remboursement d’une autre somme' => ['refunded_cents = 1599, refunded_at = now()'];
         yield 'raison sans refus' => ["reason = 'declined'"];
         yield 'refus sans raison' => ["status = 'refused'"];
         yield 'manques d’un autre article' => ["status = 'refused', reason = 'stock', shortages = '[{\"ref\": \"THEIERE\", \"wanted\": 2, \"available\": 1}]'"];

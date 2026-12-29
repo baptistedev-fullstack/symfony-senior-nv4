@@ -72,6 +72,10 @@ final class Order
         $this->lines = array_map(static fn (OrderLine $line): OrderLine => $line, $lines);
         $this->shortages = $this->shortagesOfLines($shortages);
         $this->total = array_reduce($this->lines, static fn (Money $sum, OrderLine $line): Money => $sum->plus($line->total()), Money::ofCents(0));
+        // Le remboursement partiel n'existe pas.
+        if (null !== $refund && $refund->cents !== $this->total->cents) {
+            throw new CorruptedOrder('Un remboursement rend le total de la commande.');
+        }
     }
 
     /**
@@ -84,7 +88,8 @@ final class Order
             throw new NothingToOrder();
         }
 
-        $order = new self($id, $reference, $formId, $lines, $now, OrderStatus::Checking, null, null, [], null);
+        // La base ne garde que la seconde : l'heure retenue ici est la même que celle relue.
+        $order = new self($id, $reference, $formId, $lines, $now->setMicrosecond(0), OrderStatus::Checking, null, null, [], null);
         $order->events[] = new OrderWasPlaced($id, $order->lines, $order->total->cents);
 
         return $order;
@@ -188,6 +193,9 @@ final class Order
 
     public function recordRefund(int $cents, \DateTimeImmutable $at): void
     {
+        if ($cents !== $this->total->cents) {
+            throw new ContradictoryAnswer('Un remboursement d\'une autre somme que le total est annoncé.');
+        }
         $this->refund ??= new Refund($cents, $at);
     }
 

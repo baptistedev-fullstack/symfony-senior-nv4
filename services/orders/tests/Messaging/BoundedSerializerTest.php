@@ -2,7 +2,6 @@
 
 namespace App\Tests\Messaging;
 
-use App\Infrastructure\Messaging\BoundedSerializer;
 use PHPUnit\Framework\Attributes\TestWith;
 use Symfony\Bundle\FrameworkBundle\Test\KernelTestCase;
 use Symfony\Component\Messenger\Bridge\Amqp\Transport\AmqpReceivedStamp;
@@ -17,7 +16,6 @@ use Symfony\Component\Messenger\Stamp\ErrorDetailsStamp;
 use Symfony\Component\Messenger\Stamp\MessageIdStamp;
 use Symfony\Component\Messenger\Stamp\ReceivedStamp;
 use Symfony\Component\Messenger\Stamp\RedeliveryStamp;
-use Symfony\Component\Messenger\Transport\Serialization\Serializer;
 use Symfony\Component\Messenger\Transport\Serialization\SerializerInterface;
 
 /**
@@ -106,22 +104,16 @@ final class BoundedSerializerTest extends KernelTestCase
 
     /**
      * Un compte négatif, forgé, donnerait à la relance un délai nul : elle partirait par l'échangeur par défaut, refusé à
-     * ce compte, et le worker s'arrêterait à chaque fois.
+     * ce compte, et le worker s'arrêterait à chaque fois. Symfony l'écarte : ce test préviendrait s'il changeait.
      */
     #[TestWith([-1])]
     #[TestWith([-2000])]
     public function testANegativeRetryCountIsZero(int $count): void
     {
-        $received = ['body' => self::CANCELLED, 'headers' => ['type' => 'payment.succeeded.v1', 'X-Message-Stamp-'.RedeliveryStamp::class => "[{\"retryCount\":$count}]"]];
-        $strategy = self::getContainer()->get('messenger.retry.multiplier_retry_strategy.incoming');
+        $envelope = self::serializer()->decode(['body' => self::CANCELLED, 'headers' => ['type' => 'payment.succeeded.v1', 'X-Message-Stamp-'.RedeliveryStamp::class => "[{\"retryCount\":$count}]"]]);
 
-        // La seconde fois sans InteropSerializer, qui l'ôte aussi : cette borne ne compte pas sur lui.
-        foreach ([self::serializer(), new BoundedSerializer(Serializer::create())] as $serializer) {
-            $envelope = $serializer->decode($received);
-
-            self::assertSame(0, RedeliveryStamp::getRetryCountFromEnvelope($envelope));
-            self::assertEqualsWithDelta(500, $strategy->getWaitingTime($envelope), 51);
-        }
+        self::assertSame(0, RedeliveryStamp::getRetryCountFromEnvelope($envelope));
+        self::assertEqualsWithDelta(500, self::getContainer()->get('messenger.retry.multiplier_retry_strategy.incoming')->getWaitingTime($envelope), 51);
     }
 
     /**
