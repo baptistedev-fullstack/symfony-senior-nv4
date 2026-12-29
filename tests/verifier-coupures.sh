@@ -5,6 +5,9 @@ source "$(dirname "${BASH_SOURCE[0]}")/commun.sh" coupures 8184
 
 etape 'Une pile neuve'
 compose up -d --wait
+code=0
+bilan --final || code=$?
+[ "$code" = 2 ] || echec "code $code, et non 2 : sans commande, aucun bilan n'est possible."
 
 commander() { parcours commander "camille.$RANDOM$RANDOM@exemple.fr" TASSE=1; }
 journal() { compose logs --no-color --no-log-prefix "$1" | { grep -F "$2" || true; }; }
@@ -25,9 +28,9 @@ relances="$(journal stock-worker "$id" | grep -c 'Sending for retry' || true)"
 # La base seule : les workers, jugés malades pendant la coupure, doivent guérir sans aide.
 compose up -d --wait postgres
 parcours attendre "$reference" to_pay 60
-# La file de délai ne renvoie que vers « retry_stock », et le message n'est traité qu'une fois.
 [ "$(sql stock "SELECT COUNT(*) FROM reservation WHERE order_id = '$id'")" = 1 ] || echec 'pas de réservation.'
-journal stock-worker "$id" | grep -q 'OrderPlaced was handled successfully' || echec "l'événement n'a pas été traité au retour."
+traites="$(journal stock-worker "$id" | grep -c 'OrderPlaced was handled successfully' || true)"
+[ "$traites" = 1 ] || echec "l'événement a été traité $traites fois, et non une."
 parcours banque "$reference" pay
 parcours attendre "$reference" confirmed
 parcours calme 120
@@ -85,7 +88,11 @@ parcours calme 120
 code=0
 texte="$(bilan --final)" || code=$?
 echo "$texte"
-[ "$code" = 1 ] || echec "code $code, et non 1 : le bilan ne voit pas l'argent gardé."
+case "$code" in
+    1) ;;
+    2) echec "aucun bilan n'a été possible." ;;
+    *) echec "code $code, et non 1 : le bilan ne voit pas l'argent gardé." ;;
+esac
 grep -qF "FAUX — Commande $id : 800 centimes encaissés, 0 rendus." <<<"$texte" || echec "le bilan ne dit pas pourquoi."
 
 etape 'La réparation : Commande annonce encore son annulation, sous un nouvel identifiant'

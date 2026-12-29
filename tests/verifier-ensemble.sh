@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Tous les essais d'ensemble sur une pile neuve : RabbitMQ seul, puis les quatre services, puis les traces, allumées et
-# sans Tempo. Cherche enfin un email ou une référence dans tous les journaux. Environ six minutes.
+# sans Tempo. Cherche enfin un email ou une référence dans tous les journaux. Environ huit minutes.
 source "$(dirname "${BASH_SOURCE[0]}")/commun.sh" ensemble 8284
 
 etape 'RabbitMQ seul : ses files, ses échangeurs et les droits de chaque compte'
@@ -24,7 +24,8 @@ for adresse in "$ORDERS_PORT/" "$BANK_PORT/sante/vivant" "$MAILPIT_PORT/" "$GRAF
 done
 # Grafana sait lire la trace, et pas seulement s'afficher.
 trace="$(sql orders 'SELECT id FROM orders ORDER BY placed_at DESC LIMIT 1' | tr -d -)"
-curl --fail --silent --max-time 10 "http://127.0.0.1:$GRAFANA_PORT/api/datasources/proxy/uid/tempo/api/v2/traces/$trace" | grep -q 'order.placed.v1' || echec 'Grafana ne lit pas la trace.'
+curl --fail --silent --max-time 10 --output "$temporaire/trace" "http://127.0.0.1:$GRAFANA_PORT/api/datasources/proxy/uid/tempo/api/v2/traces/$trace" || echec 'Grafana ne répond pas.'
+grep -qF 'order.placed.v1' "$temporaire/trace" || echec 'Grafana ne lit pas la trace.'
 
 etape 'Traces allumées, Tempo arrêté'
 compose stop tempo
@@ -37,20 +38,43 @@ bilan --final
 [ "$(compose logs --no-color | grep -c 'Traces non envoy')" -gt 0 ] || echec "aucun service n'a dit que Tempo ne répond pas."
 
 etape 'Aucun email ni aucune référence dans les journaux'
-prives="$(mktemp)"
+prives="$temporaire/prives"
 # Le début de l'adresse suffit, et se trouve aussi dans une adresse écrite avec « %40 ». Une ligne vide trouverait tout.
 { sql orders 'SELECT reference FROM orders'; sql notification "SELECT split_part(email, '@', 1) FROM customer WHERE email IS NOT NULL"; } | grep . >"$prives"
 [ "$(wc -l <"$prives")" -gt 20 ] || echec "trop peu d'emails et de références à chercher."
-journaux="$(mktemp)"
-docker compose --profile '*' logs --no-color >"$journaux" 2>&1
-cat services/*/var/log/dev.log >>"$journaux"
-grep -qF -f "$prives" <<<"/commande/$reference" || echec 'le filtre ne trouve rien.'
-# Le même filtre trouve l'identifiant interne : les journaux sont bien ceux de ces commandes.
-suivi="$(LC_ALL=C grep -cF "$(parcours identifiant "$reference")" "$journaux")"
-if LC_ALL=C grep -F -f "$prives" "$journaux" | cut -c1-300 | head -5 | grep .; then
-    echec 'une donnée personnelle est dans un journal.'
-fi
-echo "$(wc -l <"$prives") emails et références cherchés dans $(wc -l <"$journaux") lignes, dont $suivi de la dernière commande : aucun trouvé."
-rm "$prives" "$journaux"
+
+# La recherche elle-même d'abord : une fuite se voit quelle que soit sa taille, et un journal vide ou absent n'est pas un succès.
+attendu() {
+    local code=0
+    sans_fuite "$prives" "$2" 2>/dev/null || code=$?
+    [ "$code" = "$1" ] || echec "la recherche rend $code, et non $1, pour $3."
+}
+temoin="$temporaire/temoin"
+for lignes in 1 400 100000; do
+    awk -v n="$lignes" -v ligne="GET /commande/$reference" 'BEGIN { for (i = 0; i < n; i++) print ligne }' >"$temoin"
+    attendu 1 "$temoin" "$lignes lignes fautives"
+done
+echo 'rien à signaler' >"$temoin"
+attendu 0 "$temoin" 'un journal propre'
+: >"$temoin"
+attendu 2 "$temoin" 'un journal vide'
+attendu 2 "$temporaire/absent" 'un journal absent'
+
+# Un journal à la fois : vide, il se cacherait derrière les autres.
+docker compose --profile '*' logs --no-color >"$temporaire/conteneurs" 2>&1 || echec 'les journaux des conteneurs ne se lisent pas.'
+id="$(parcours identifiant "$reference")"
+for journal in "$temporaire/conteneurs" services/{orders,stock,payment,notification}/var/log/dev.log; do
+    code=0
+    sans_fuite "$prives" "$journal" || code=$?
+    case "$code" in
+        0) ;;
+        1) echec "une donnée personnelle est dans $journal." ;;
+        *) echec "rien n'a été cherché dans $journal." ;;
+    esac
+    # L'identifiant interne de la dernière commande y est : ce journal est bien celui de ces essais.
+    suivi="$(LC_ALL=C grep -acF "$id" "$journal")" || echec "$journal ne parle pas de la dernière commande."
+    echo "$journal : $(wc -l <"$journal") lignes, dont $suivi de la dernière commande, aucune fuite."
+done
+echo "$(wc -l <"$prives") emails et références cherchés."
 
 etape 'Tout est juste'

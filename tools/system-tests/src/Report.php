@@ -35,14 +35,21 @@ final class Report
     }
 
     /**
-     * @param bool $final tout doit être terminé : ce qui est en cours devient faux
+     * @param bool  $final tout doit être terminé : ce qui est en cours devient faux
+     * @param float $quiet voir snapshot()
      *
      * @throws \RuntimeException si les bases changent sans arrêt : aucun bilan n'est alors possible
      */
-    public static function read(Databases $databases, Broker $broker, BankClient $bank, bool $final): self
+    public static function read(Databases $databases, Broker $broker, BankClient $bank, bool $final, float $quiet = 0): self
+    {
+        return self::of(self::snapshot($databases, $broker, $bank, $quiet), $final);
+    }
+
+    /** @param array<string, mixed> $state ce que snapshot() a lu */
+    public static function of(array $state, bool $final): self
     {
         $report = new self();
-        $report->judge(self::snapshot($databases, $broker, $bank));
+        $report->judge($state);
         if ($final) {
             $report->errors = [...$report->errors, ...$report->pending];
             $report->pending = [];
@@ -56,19 +63,27 @@ final class Report
      * ne reculent jamais : rien n'a donc changé entre la fin de la première et le début de la seconde, et tout ce qui
      * est lu était vrai ensemble à ce moment-là.
      *
+     * @param float $quiet les secondes pendant lesquelles rien ne doit changer. Avec Stack::QUIET, un message que
+     *                     RabbitMQ n'a pas encore compté ne passe pas inaperçu. Avec 0, deux lectures suffisent
+     *
      * @return array<string, mixed>
      */
-    private static function snapshot(Databases $databases, Broker $broker, BankClient $bank): array
+    public static function snapshot(Databases $databases, Broker $broker, BankClient $bank, float $quiet = 0): array
     {
+        $deadline = microtime(true) + 30 + $quiet;
         $before = null;
-        for ($attempt = 0; $attempt < 30; ++$attempt) {
+        $since = 0.0;
+        do {
             $state = self::readOnce($databases, $broker, $bank);
-            if ($state === $before) {
-                return $state;
+            $now = microtime(true);
+            if ($state !== $before) {
+                $before = $state;
+                $since = $now;
+            } elseif ($now - $since >= $quiet) {
+                return [...$state, 'mails kept since' => self::mailsKeptSince()];
             }
-            $before = $state;
             usleep(200_000);
-        }
+        } while ($now < $deadline);
 
         throw new \RuntimeException('Les services travaillent encore : aucun bilan possible. Attendez le calme.');
     }
@@ -85,20 +100,25 @@ final class Report
             'customers' => $databases->rows('notification', 'SELECT order_id, forgotten, facts FROM customer ORDER BY order_id'),
             'bank' => $bank->payments(),
             'unrouted' => $broker->ready('essais', 'unrouted'),
+            'left' => (new Stack($databases, $broker, $bank))->left(),
         ];
         foreach (Databases::SERVICES as $service) {
-            $state['waiting'][$service] = $databases->waiting($service);
             $state['failed'][$service] = $databases->count($service, "SELECT COUNT(*) FROM messenger_messages WHERE queue_name = 'failed'");
         }
 
         $mailpit = HttpClient::create(['timeout' => 30]);
         $state['mails'] = array_count_values(array_column($mailpit->request('GET', 'http://mailpit:8025/api/v1/messages?limit=100000')->toArray()['messages'], 'MessageID'));
         ksort($state['mails']);
-        $info = $mailpit->request('GET', 'http://mailpit:8025/api/v1/info')->toArray()['RuntimeStats'];
-        // Mailpit garde ses emails dans son conteneur : un nouveau conteneur, ou un ménage, les perd.
-        $state['mails kept since'] = 0 === $info['MessagesDeleted'] ? (int) round((time() - $info['Uptime']) / 10) * 10 : \PHP_INT_MAX;
 
         return $state;
+    }
+
+    /** Mailpit garde ses emails dans son conteneur : un nouveau conteneur, ou un ménage, les perd. */
+    private static function mailsKeptSince(): int
+    {
+        $info = HttpClient::create(['timeout' => 30])->request('GET', 'http://mailpit:8025/api/v1/info')->toArray()['RuntimeStats'];
+
+        return 0 === $info['MessagesDeleted'] ? time() - $info['Uptime'] : \PHP_INT_MAX;
     }
 
     /** @param array<string, mixed> $state */
@@ -124,6 +144,7 @@ final class Report
         foreach ($orders as $id => $order) {
             $this->orders[$order['status']] = ($this->orders[$order['status']] ?? 0) + 1;
             $this->judgeMoney($id, $order, $bank[$id] ?? null, $payments[$id] ?? null);
+            $this->judgePayment($id, $order, $payments[$id] ?? null, $bank[$id]['refundedCents'] ?? 0);
             $this->judgeArticles($id, $order, $reservations[$id] ?? null);
             $this->judgeEmails($id, $order, $customers[$id] ?? null, $state);
         }
@@ -142,6 +163,13 @@ final class Report
         $refunded = $bank['refundedCents'] ?? 0;
         if (0 !== $paid && $paid !== $order['total_cents']) {
             $this->errors[] = "Commande $id : la banque a encaissé $paid centimes, et non {$order['total_cents']}.";
+        }
+        if ($refunded > $paid) {
+            $this->errors[] = "Commande $id : la banque a rendu $refunded centimes, pour $paid encaissés.";
+        }
+        $lines = array_sum(array_map(static fn (array $line): int => $line['cents'] * $line['quantity'], json_decode($order['lines'], true, flags: \JSON_THROW_ON_ERROR)));
+        if ($lines !== $order['total_cents']) {
+            $this->errors[] = "Commande $id : un total de {$order['total_cents']} centimes, mais ses lignes en font $lines.";
         }
 
         switch ($order['status']) {
@@ -175,10 +203,44 @@ final class Report
         }
 
         // Refusée ou annulée : l'argent reçu est rendu, et la boutique le sait.
-        if ($refunded !== $paid) {
+        if ($refunded < $paid) {
             $this->pending[] = "Commande $id : $paid centimes encaissés, $refunded rendus.";
-        } elseif (($order['refunded_cents'] ?? 0) !== $refunded) {
+        } elseif ($refunded === $paid && ($order['refunded_cents'] ?? 0) !== $refunded) {
             $this->pending[] = "Commande $id : l'argent est rendu, mais la boutique ne le dit pas.";
+        }
+    }
+
+    /**
+     * Ce que Paiement a enregistré s'accorde avec l'état de la commande, et avec l'argent rendu par la banque.
+     *
+     * @param array<string, mixed>  $order
+     * @param ?array<string, mixed> $payment
+     */
+    private function judgePayment(string $id, array $order, ?array $payment, int $refunded): void
+    {
+        $expected = match (true) {
+            'confirmed' === $order['status'], 'cancelled' === $order['status'] => 'paid',
+            'refused' === $order['status'] && 'stock' === $order['reason'] => 'waiting',
+            'refused' === $order['status'] => "failed ({$order['reason']})",
+            default => null,
+        };
+        if (null === $expected) {
+            return;
+        }
+
+        $known = ($payment['status'] ?? 'absent').(isset($payment['reason']) ? " ({$payment['reason']})" : '');
+        if (null === $payment && 'waiting' === $expected) {
+            // Stock peut refuser avant que Paiement lise la commande.
+            $this->pending[] = "Commande $id : Paiement ne la connaît pas encore.";
+        } elseif ($known !== $expected) {
+            $this->errors[] = "Commande $id : {$order['status']}, mais Paiement la dit « $known » et non « $expected ».";
+        }
+
+        $done = 'done' === ($payment['refund'] ?? 'none');
+        if ($done && 0 === $refunded) {
+            $this->errors[] = "Commande $id : Paiement dit l'argent rendu, et la banque non.";
+        } elseif (!$done && 0 !== $refunded) {
+            $this->pending[] = "Commande $id : l'argent est rendu, mais Paiement ne le sait pas.";
         }
     }
 
@@ -282,10 +344,10 @@ final class Report
     /** @param array<string, mixed> $state */
     private function judgeQueues(array $state): void
     {
+        foreach ($state['left'] as $left) {
+            $this->pending[] = "Reste : $left.";
+        }
         foreach (Databases::SERVICES as $service) {
-            foreach ($state['waiting'][$service] as $queue => $messages) {
-                $this->pending[] = "Service $service : $messages messages attendent dans « $queue ».";
-            }
             if (0 !== $state['failed'][$service]) {
                 $this->errors[] = "Service $service : {$state['failed'][$service]} messages mis de côté dans « failed ».";
             }

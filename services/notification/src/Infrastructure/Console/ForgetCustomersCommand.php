@@ -6,6 +6,7 @@ use App\Domain\Customer;
 use App\Infrastructure\Messaging\Incoming\OrderContact;
 use App\Infrastructure\Persistence\DoctrineCustomers;
 use Doctrine\DBAL\Connection;
+use Doctrine\Persistence\ManagerRegistry;
 use Psr\Clock\ClockInterface;
 use Symfony\Component\Console\Attribute\AsCommand;
 use Symfony\Component\Console\Attribute\Option;
@@ -31,6 +32,7 @@ final readonly class ForgetCustomersCommand
         private DoctrineCustomers $customers,
         private ClockInterface $clock,
         private Connection $connection,
+        private ManagerRegistry $doctrine,
         #[Autowire(service: 'messenger.transport.failed')] private ListableReceiverInterface $failed,
     ) {
     }
@@ -56,6 +58,8 @@ final readonly class ForgetCustomersCommand
             } catch (\Throwable $error) {
                 // Une ligne abîmée ne doit pas garder l'adresse des autres clients.
                 $refused[] = $orderId.' : '.$error::class;
+                // Une écriture refusée ferme l'EntityManager, et tous les clients suivants échoueraient.
+                $this->doctrine->resetManager();
             }
         }
         $removed = $this->cleanFailed($limit);

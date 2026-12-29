@@ -28,6 +28,10 @@ GRANT CONNECT ON DATABASE orders, stock, payment, notification TO essais;
 -- Lire toutes les tables, celles que les migrations créeront comprises.
 GRANT pg_read_all_data TO essais;
 SQL
+    # PostgreSQL laisse tout compte connecté créer un « grand objet ». Aucun service ne s'en sert.
+    for service in orders stock payment notification; do
+        sql --dbname "$service" --command 'REVOKE EXECUTE ON FUNCTION lo_create(oid), lo_creat(integer), lo_from_bytea(oid, bytea) FROM PUBLIC'
+    done
 
     # Les tests d'un service ont leur propre base : son compte n'a pas le droit d'en créer.
     for service in orders stock payment notification; do

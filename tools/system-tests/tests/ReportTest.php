@@ -3,6 +3,7 @@
 namespace App\Tests;
 
 use App\Databases;
+use App\Report;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
@@ -63,6 +64,13 @@ final class ReportTest extends TestCase
         yield 'article perdu' => ['stock', "UPDATE stock_item SET available = available - 1 WHERE ref = 'BOITE'", 'Produit BOITE : 9 disponibles et 0 réservés, pour 10', '', false];
         yield 'article inventé' => ['stock', "INSERT INTO stock_item (ref, available) VALUES ('SUCRIER', 3)", 'Produit SUCRIER : 3 disponibles', '', false];
         yield 'email dit parti' => ['notification', "UPDATE customer SET facts = '{\"refused\": {\"reason\": \"declined\", \"sent\": true}, \"confirmed\": {\"cents\": 800, \"sent\": true}}' WHERE order_id = '{declined}'", '{declined} : l\'email « confirmed » est dit parti', "UPDATE orders SET status = 'confirmed' WHERE id = '{declined}'", false];
+        yield 'total qui n\'est pas celui des lignes' => ['orders', "UPDATE orders SET lines = '[{\"ref\": \"TASSE\", \"name\": \"Tasse\", \"cents\": 801, \"quantity\": 1}]' WHERE id = '{confirmed}'", '{confirmed} : un total de 800 centimes, mais ses lignes en font 801', '', false];
+        yield 'confirmée, inconnue de Paiement' => ['payment', "DELETE FROM payment WHERE order_id = '{confirmed}'", '{confirmed} : confirmed, mais Paiement la dit « absent » et non « paid »', '', false];
+        yield 'annulée, paiement échoué' => ['payment', "UPDATE payment SET status = 'failed', reason = 'expired' WHERE order_id = '{cancelled}'", '{cancelled} : cancelled, mais Paiement la dit « failed (expired) » et non « paid »', '', false];
+        yield 'refusée, payée selon Paiement' => ['payment', "UPDATE payment SET status = 'paid', reason = NULL WHERE order_id = '{declined}'", '{declined} : refused, mais Paiement la dit « paid » et non « failed (declined) »', '', false];
+        yield 'refusée, pour une autre raison' => ['payment', "UPDATE payment SET reason = 'expired' WHERE order_id = '{declined}'", '{declined} : refused, mais Paiement la dit « failed (expired) » et non « failed (declined) »', '', false];
+        yield 'refusée faute de stock, paiement demandé' => ['payment', "UPDATE payment SET status = 'asked' WHERE order_id = '{stock}'", '{stock} : refused, mais Paiement la dit « asked » et non « waiting »', '', false];
+        yield 'argent rendu selon Paiement seul' => ['payment', "UPDATE payment SET refund = 'done' WHERE order_id = '{declined}'", '{declined} : Paiement dit l\'argent rendu, et la banque non', '', false];
         foreach (Databases::SERVICES as $service) {
             yield "message mis de côté dans $service" => [$service, self::message('failed'), "Service $service : 1 messages mis de côté", '', false];
         }
@@ -77,10 +85,13 @@ final class ReportTest extends TestCase
         yield 'refusée, articles gardés' => ['stock', "UPDATE reservation SET status = 'accepted' WHERE order_id = '{declined}'", '{declined} : refused, mais ses articles ne sont pas rendus', '', true];
         yield 'email jamais parti' => ['notification', "UPDATE customer SET facts = '{\"confirmed\": {\"cents\": 800, \"sent\": false}}' WHERE order_id = '{confirmed}'", '{confirmed} : l\'email « confirmed » n\'est pas parti', '', true];
         yield 'client inconnu de Notification' => ['notification', "DELETE FROM customer WHERE order_id = '{confirmed}'", '{confirmed} : l\'email « confirmed » n\'est pas parti', '', true];
+        yield 'refusée faute de stock, inconnue de Paiement' => ['payment', "DELETE FROM payment WHERE order_id = '{stock}'", '{stock} : Paiement ne la connaît pas encore', '', true];
+        yield 'argent rendu, que Paiement ignore' => ['payment', "UPDATE payment SET refund = 'due' WHERE order_id = '{cancelled}'", '{cancelled} : l\'argent est rendu, mais Paiement ne le sait pas', '', true];
+        yield 'webhook jamais reçu' => ['payment', 'DELETE FROM webhook_event WHERE fingerprint = (SELECT MAX(fingerprint) FROM webhook_event)', '1 webhooks de la banque que Paiement n\'a pas reçus', '', true];
         foreach (['orders', 'stock', 'payment'] as $service) {
-            yield "événement jamais parti de $service" => [$service, self::message('outbox'), "Service $service : 1 messages attendent dans « outbox »", '', true];
+            yield "événement jamais parti de $service" => [$service, self::message('outbox'), "Reste : 1 dans « outbox » de $service", '', true];
         }
-        yield 'remboursement jamais demandé' => ['payment', self::message('bank_refunds'), 'Service payment : 1 messages attendent dans « bank_refunds »', '', true];
+        yield 'remboursement jamais demandé' => ['payment', self::message('bank_refunds'), 'Reste : 1 dans « bank_refunds » de payment', '', true];
     }
 
     /**
@@ -112,6 +123,58 @@ final class ReportTest extends TestCase
         $this->tearDown();
         $this->undo = null;
         self::assertTheReportIsTrue();
+    }
+
+    /** La boutique a refusé, les articles sont rendus, et la banque n'a encore rien reçu : tout paraît fini. */
+    public function testAPaymentTheBankWillCollectLateIsNotOver(): void
+    {
+        self::orders();
+        $reference = self::orderToPay();
+        self::$bank->act(self::$databases->orderId($reference), 'late');
+        self::$shop->waitFor($reference, 'refused');
+        // Le temps que les services finissent ; la banque encaisse cinq secondes après la date limite.
+        usleep(1_500_000);
+
+        try {
+            self::assertStringContainsString('Reste : 1 paiements que la banque encaissera après leur date limite.', implode("\n", self::report()->errors));
+        } finally {
+            self::settle();
+        }
+        self::assertTheReportIsTrue();
+    }
+
+    /** RabbitMQ met cinq secondes à compter un message : la commande regarde plus longtemps. */
+    public function testAMessageStillInRabbitMqIsNotOver(): void
+    {
+        self::orders();
+        self::withAMessageInRabbitMq(static function (): void {
+            [$code, $text] = self::command('--final');
+            self::assertSame(1, $code, $text);
+            self::assertStringContainsString('FAUX — Reste : 1 dans la file RabbitMQ « delay_stock_essai ».', $text);
+        });
+        self::settle();
+        self::assertTheReportIsTrue();
+    }
+
+    /**
+     * Ce que la vraie banque refuse de faire : le mensonge est écrit dans ce qui a été lu, et non chez elle.
+     */
+    public function testTheReportSeesABankThatLies(): void
+    {
+        self::orders();
+        $state = Report::snapshot(self::$databases, self::$broker, self::$bank);
+        self::assertSame([], Report::of($state, final: false)->errors);
+        $id = self::$orders['cancelled'];
+        $row = array_search($id, array_column($state['bank'], 'reference'), true);
+        self::assertIsInt($row);
+
+        $tooMuch = $state;
+        $tooMuch['bank'][$row]['refundedCents'] = 801;
+        self::assertSame(["Commande $id : la banque a rendu 801 centimes, pour 800 encaissés."], Report::of($tooMuch, final: false)->errors);
+
+        $twice = $state;
+        $twice['bank'][] = $state['bank'][$row];
+        self::assertSame(["Commande $id : deux paiements à la banque."], Report::of($twice, final: false)->errors);
     }
 
     public function testTheReportSeesAnEventNobodyListensTo(): void

@@ -143,6 +143,23 @@ final class ForgetCustomersTest extends KernelTestCase
         self::assertSame(0, self::failedCount());
     }
 
+    /** Une écriture refusée par la base ferme l'EntityManager de Doctrine : les clients suivants doivent en avoir un autre. */
+    public function testARefusedWriteDoesNotStopTheOthers(): void
+    {
+        $refused = '00000000-5d4e-7b1f-8a60-3c9d2e7f4b15';
+        self::receive(...Events::contact(orderId: $refused));
+        self::receive(...Events::contact());
+        self::receive(...Events::contact(orderId: self::OTHER));
+        $this->connection->executeStatement("ALTER TABLE customer ADD CONSTRAINT essai CHECK (NOT forgotten OR order_id <> '$refused')");
+        self::mockTime('+31 days');
+
+        $command = $this->command();
+
+        self::assertSame(Command::FAILURE, $command->execute([]));
+        self::assertStringContainsString('2 clients oubliés', $command->getDisplay());
+        self::assertSame([$refused], $this->connection->fetchFirstColumn('SELECT order_id FROM customer WHERE NOT forgotten'));
+    }
+
     /** Après une longue panne, « failed » peut être plus grand que la mémoire. */
     public function testFailedMessagesAreReadOneAtATime(): void
     {

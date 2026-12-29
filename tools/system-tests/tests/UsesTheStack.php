@@ -82,6 +82,24 @@ trait UsesTheStack
     }
 
     /**
+     * Un message reste dans une file de délai de Stock, que personne ne lit, le temps de ce travail.
+     */
+    private static function withAMessageInRabbitMq(callable $work): void
+    {
+        $queue = new \AMQPQueue(self::$broker->open('stock'));
+        $queue->setName('delay_stock_essai');
+        $queue->setFlags(\AMQP_DURABLE);
+        $queue->declareQueue();
+        try {
+            $queue->bind('delays_stock', 'essai');
+            self::$broker->publish('stock', 'delays_stock', 'essai', '{}');
+            $work();
+        } finally {
+            $queue->delete();
+        }
+    }
+
+    /**
      * Écrit avec le compte du service : celui des essais ne peut que lire.
      */
     private static function write(string $service, string $sql): int

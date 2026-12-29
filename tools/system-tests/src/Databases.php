@@ -19,10 +19,15 @@ final class Databases
      */
     public function rows(string $service, string $sql, array $values = []): array
     {
-        $statement = $this->connection($service)->prepare($sql);
-        $statement->execute($values);
+        try {
+            $statement = $this->connection($service)->prepare($sql);
+            $statement->execute($values);
 
-        return array_values($statement->fetchAll(\PDO::FETCH_ASSOC));
+            return array_values($statement->fetchAll(\PDO::FETCH_ASSOC));
+        } catch (\PDOException $error) {
+            // 57014 : PostgreSQL a coupé la requête, trop longue.
+            throw '57014' === $error->getCode() ? new \RuntimeException("La base $service ne répond pas en 5 s : une table est sans doute verrouillée.", previous: $error) : $error;
+        }
     }
 
     public function count(string $service, string $sql): int
@@ -79,6 +84,6 @@ final class Databases
 
     private function connection(string $service): \PDO
     {
-        return $this->connections[$service] ??= new \PDO("pgsql:host=postgres;dbname=$service;connect_timeout=5", 'essais', (string) getenv('ESSAIS_DB_PASSWORD'));
+        return $this->connections[$service] ??= new \PDO("pgsql:host=postgres;dbname=$service;connect_timeout=5;options='-c statement_timeout=5s'", 'essais', (string) getenv('ESSAIS_DB_PASSWORD'));
     }
 }

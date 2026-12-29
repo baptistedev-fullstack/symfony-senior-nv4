@@ -12,7 +12,7 @@ final class Stack
      * RabbitMQ met cinq secondes à compter un message pris par un worker, ou rangé dans une nouvelle file de délai.
      * Le calme doit durer plus longtemps pour en être un.
      */
-    private const QUIET = 6.0;
+    public const QUIET = 6.0;
 
     public function __construct(
         private readonly Databases $databases,
@@ -53,9 +53,11 @@ final class Stack
     }
 
     /**
-     * @return list<string> ce qui attend encore, en clair
+     * Ce qui est encore en route, pour l'attente du calme comme pour le bilan.
+     *
+     * @return list<string> en clair ; vide si plus rien n'attend, au retard de RabbitMQ près
      */
-    private function left(): array
+    public function left(): array
     {
         $left = [];
         foreach (Databases::SERVICES as $service) {

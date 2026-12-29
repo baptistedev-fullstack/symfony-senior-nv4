@@ -76,6 +76,10 @@ final class DatabaseIsolationTest extends TestCase
             'CREATE TABLE essai (id INT)',
             'CREATE TEMPORARY TABLE essai (id INT)',
             "SELECT setval('messenger_messages_id_seq', 1)",
+            // Les grands objets, que PostgreSQL laisse d'habitude créer à tous.
+            'SELECT lo_create(0)',
+            'SELECT lo_creat(-1)',
+            "SELECT lo_from_bytea(0, 'essai')",
             "SET ROLE $service",
         ] as $sql) {
             try {

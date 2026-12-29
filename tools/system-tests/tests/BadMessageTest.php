@@ -73,8 +73,12 @@ final class BadMessageTest extends TestCase
                 self::assertStringContainsString('« failed »', $error);
             }
         } finally {
-            self::settle(120);
-            $this->forget();
+            // Même si le calme ne vient pas : un « failed » plein ferait échouer tous les essais suivants.
+            try {
+                self::settle(120);
+            } finally {
+                $this->forget();
+            }
         }
         self::assertTheReportIsTrue();
     }
