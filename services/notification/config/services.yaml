@@ -1,0 +1,20 @@
+# yaml-language-server: $schema=../vendor/symfony/dependency-injection/Loader/schema/services.schema.json
+services:
+    _defaults:
+        autowire: true
+        autoconfigure: true
+
+    App\:
+        resource: '../src/'
+        # Le métier n'est pas fait de services. Les messages non plus, mais ils restent dans la liste :
+        # c'est en les parcourant que Symfony lit leur nom public, dans #[AsMessage].
+        exclude: '../src/Domain/'
+
+when@test:
+    services:
+        App\Infrastructure\Persistence\DoctrineCustomers: { autowire: true, public: true }
+        Monolog\Handler\TestHandler: { public: true }
+        # Dit qui a publié, ce que le transport en mémoire ignore.
+        App\Tests\Support\Broker: { autoconfigure: true, public: true }
+        # Note les emails pris par le serveur, et peut les refuser.
+        App\Tests\Support\SimulatedMail: { decorates: mailer.transports, arguments: ['@.inner'], public: true }

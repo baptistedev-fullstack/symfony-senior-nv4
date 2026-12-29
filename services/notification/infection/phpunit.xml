@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<!-- Les tests de phpunit.domain.xml, vus depuis ce dossier. -->
+<phpunit xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:noNamespaceSchemaLocation="../vendor/phpunit/phpunit/phpunit.xsd"
+         failOnDeprecation="true"
+         failOnNotice="true"
+         failOnWarning="true"
+         failOnRisky="true"
+         bootstrap="../vendor/autoload.php"
+         cacheDirectory="../.phpunit.domain.cache"
+>
+    <testsuites>
+        <testsuite name="domaine">
+            <directory>../tests/Domain</directory>
+            <directory>../tests/Isolation</directory>
+        </testsuite>
+    </testsuites>
+
+    <source>
+        <include>
+            <directory>../src/Domain</directory>
+        </include>
+    </source>
+</phpunit>

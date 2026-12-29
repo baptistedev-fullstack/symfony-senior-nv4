@@ -315,6 +315,48 @@ services:
     depends_on:
       bank-migrate: { condition: service_completed_successfully }
 
+  # Lancé à la demande : ./service notification composer test
+  notification:
+    <<: *dev
+    profiles: [tools]
+    environment: &notification-env
+      DATABASE_URL: "postgresql://notification:${NOTIFICATION_DB_PASSWORD:-notification-db-dev}@postgres:5432/notification?serverVersion=16&charset=utf8"
+      MESSENGER_AMQP_DSN: "amqp://notification:${NOTIFICATION_AMQP_PASSWORD:-notification-amqp-dev}@rabbitmq:5672/%2f"
+      # Mailpit et rien d'autre, sans variable pour le changer : aucun email ne sort de la machine.
+      # Cinq secondes au plus pour répondre : l'envoi tient le verrou de la commande.
+      MAILER_DSN: "smtp://mailpit:1025?timeout=5"
+      # La boutique telle que le navigateur la voit : l'adresse des liens des emails.
+      SHOP_PUBLIC_URL: "${SHOP_PUBLIC_URL:-http://127.0.0.1:${ORDERS_PORT:-8084}}"
+    volumes:
+      - ./services/notification:/app
+      - ./contracts:/contracts:ro
+
+  notification-migrate:
+    <<: *dev
+    command: ["php", "bin/console", "doctrine:migrations:migrate", "--no-interaction", "--allow-no-migration"]
+    environment: *notification-env
+    volumes: &notification-code
+      - ./services/notification:/app
+    depends_on:
+      postgres: { condition: service_healthy }
+
+  # Traite les événements des autres services et envoie les emails. Ce service ne publie rien : ni outbox, ni relais.
+  # Il n'attend pas Mailpit : les événements se gardent, et les emails partent quand le serveur répond.
+  notification-worker:
+    <<: *dev
+    command: ["php", "bin/console", "messenger:consume", "incoming", "--time-limit=3600", "--memory-limit=96M"]
+    environment: *notification-env
+    volumes: *notification-code
+    restart: unless-stopped
+    stop_grace_period: 30s
+    healthcheck:
+      <<: *worker-health
+      test: ["CMD", "php", "bin/console", "messenger:stats", "incoming"]
+    depends_on:
+      notification-migrate: { condition: service_completed_successfully }
+      rabbitmq: { condition: service_healthy }
+      mailpit: { condition: service_started }
+
   # Lancé à la demande : ./service system-tests vendor/bin/phpunit
   system-tests:
     <<: *dev
