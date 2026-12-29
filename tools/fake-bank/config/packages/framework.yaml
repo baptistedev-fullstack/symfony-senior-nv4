@@ -21,6 +21,9 @@ framework:
             timeout: 2
             max_duration: 3
             max_redirects: 0
+            # Paiement redémarré peut changer d'adresse. curl garderait l'ancienne plus d'une minute, dans un worker qui ne
+            # s'arrête pas : le webhook arriverait trop tard, et la commande payée serait remboursée.
+            extra: { curl: { !php/const CURLOPT_DNS_CACHE_TIMEOUT: 0 } }
 
 when@test:
     framework:

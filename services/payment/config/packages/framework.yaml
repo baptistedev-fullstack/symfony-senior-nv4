@@ -20,6 +20,9 @@ framework:
                 max_duration: 5
                 # Le jeton et la demande ne partent qu'à l'adresse configurée.
                 max_redirects: 0
+                # Un conteneur redémarré peut changer d'adresse. curl garderait l'ancienne plus d'une minute, dans un worker
+                # qui ne s'arrête pas, et chaque appel échouerait.
+                extra: { curl: { !php/const CURLOPT_DNS_CACHE_TIMEOUT: 0 } }
 
 when@test:
     framework:

@@ -38,6 +38,8 @@ final class HttpBankTest extends KernelTestCase
             self::assertSame(['Authorization: Bearer jeton-des-essais'], $request['options']['normalized_headers']['authorization']);
             // Un worker n'attend jamais plus de cinq secondes, et le jeton ne suit aucune redirection.
             self::assertEquals([5, 5, 0], [$request['options']['timeout'], $request['options']['max_duration'], $request['options']['max_redirects']]);
+            // Sans mémoire du DNS : une banque redémarrée peut avoir changé d'adresse.
+            self::assertSame(0, $request['options']['extra']['curl'][\CURLOPT_DNS_CACHE_TIMEOUT] ?? null);
         }
     }
 

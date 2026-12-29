@@ -15,6 +15,7 @@ use Symfony\Component\Process\Process;
 use Symfony\Component\RemoteEvent\RemoteEvent;
 use Symfony\Component\Webhook\Client\RequestParser;
 use Symfony\Component\Webhook\Server\SignatureFormat;
+use Symfony\Component\Yaml\Yaml;
 
 final class WebhookTest extends BankWebTestCase
 {
@@ -47,6 +48,14 @@ final class WebhookTest extends BankWebTestCase
             ['data' => ['paymentId' => $id, 'reference' => self::ORDER, 'amountCents' => 4600, 'paidAt' => '2026-12-29T11:02:00+00:00'], 'type' => 'payment.paid'],
             $event->getPayload(),
         );
+    }
+
+    /** Paiement redémarré peut avoir changé d'adresse : gardée en mémoire, l'ancienne recevrait encore les webhooks. */
+    public function testTheAddressOfPaymentIsNeverRemembered(): void
+    {
+        $options = Yaml::parseFile(\dirname(__DIR__).'/config/packages/framework.yaml', Yaml::PARSE_CONSTANT)['framework']['http_client']['default_options'];
+
+        self::assertSame([\CURLOPT_DNS_CACHE_TIMEOUT => 0], $options['extra']['curl'] ?? null);
     }
 
     public function testADeclinedPaymentSendsItsWebhook(): void
