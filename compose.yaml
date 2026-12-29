@@ -385,6 +385,14 @@ services:
       # Comparés entre eux : la carte des événements, les classes des services et leur code recopié. Et leurs journaux.
       - ./docs:/docs:ro
       - ./services:/services:ro
+      # Ce que ProductionSetupTest contrôle, sans construire d'image.
+      - ./compose.yaml:/compose.yaml:ro
+      - ./compose.prod.yaml:/compose.prod.yaml:ro
+      - ./Dockerfile:/Dockerfile:ro
+      - ./docker:/docker:ro
+      - ./infra:/infra:ro
+      - ./tools/fake-bank:/fake-bank:ro
+      - ./.gitignore:/depot.gitignore:ro
 
   # Garde les traces. Aucun service ne l'attend : arrêté, il ne fait perdre que des traces.
   tempo:

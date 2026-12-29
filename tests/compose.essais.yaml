@@ -1,0 +1,30 @@
+# Surcharge de compose.prod.yaml pour les essais seulement, jamais pour une vraie production : un compte « essais » qui
+# surveille RabbitMQ et lit les quatre bases, et le conteneur d'où partent le bilan et les parcours.
+# Utilisée par tests/commun.sh (« avec_essais »). Les chemins partent de la racine du dépôt.
+services:
+  rabbitmq:
+    environment:
+      ESSAIS_AMQP_PASSWORD: "${ESSAIS_AMQP_PASSWORD:?}"
+
+  postgres:
+    environment:
+      ESSAIS_DB_PASSWORD: "${ESSAIS_DB_PASSWORD:?}"
+
+  # L'image de développement, avec les outils d'essai montés. « composer install » doit y avoir été fait.
+  system-tests:
+    profiles: [tools]
+    build: { context: ., target: dev }
+    image: senior-nv4-dev
+    environment:
+      ORDERS_AMQP_PASSWORD: "${ORDERS_AMQP_PASSWORD}"
+      STOCK_AMQP_PASSWORD: "${STOCK_AMQP_PASSWORD}"
+      PAYMENT_AMQP_PASSWORD: "${PAYMENT_AMQP_PASSWORD}"
+      NOTIFICATION_AMQP_PASSWORD: "${NOTIFICATION_AMQP_PASSWORD}"
+      ESSAIS_AMQP_PASSWORD: "${ESSAIS_AMQP_PASSWORD}"
+      ESSAIS_DB_PASSWORD: "${ESSAIS_DB_PASSWORD}"
+      BANK_API_TOKEN: "${BANK_API_TOKEN}"
+      SHOP_PUBLIC_URL: "${SHOP_PUBLIC_URL:-http://127.0.0.1:${ORDERS_PORT:-8084}}"
+      BANK_PUBLIC_URL: "${BANK_PUBLIC_URL:-http://127.0.0.1:${BANK_PORT:-8085}}"
+    volumes:
+      - ./tools/system-tests:/app
+      - ./contracts:/contracts:ro

@@ -26,6 +26,10 @@ final class CopiedCodeTest extends TestCase
         foreach (['BoundedSerializer', 'SafeSerializer', 'ForgedEvent', 'RefuseForgedEvent'] as $class) {
             yield $class => ["src/Infrastructure/Messaging/$class.php", $all];
         }
+        // Les deux services dont des pages ou un webhook lisent la base à travers le mode worker de FrankenPHP.
+        foreach (['src/Infrastructure/Persistence/CloseConnectionAfterResponse.php', 'tests/Web/ConnectionReleaseTest.php'] as $file) {
+            yield $file => [$file, ['orders', 'payment']];
+        }
         yield 'RoutingKeyMiddleware' => ['src/Infrastructure/Messaging/RoutingKeyMiddleware.php', self::PUBLISHERS];
         yield 'TracesTest' => ['tests/Tracing/TracesTest.php', $all];
         yield 'CorrelationIdTest' => ['tests/Logging/CorrelationIdTest.php', $all];

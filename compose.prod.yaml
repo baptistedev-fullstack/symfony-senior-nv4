@@ -1,0 +1,437 @@
+# La production : les images construites, sans le code monté, avec des secrets obligatoires.
+#
+#   bash infra/creer-secrets.sh
+#   docker compose -f compose.prod.yaml --env-file .env.local up -d --wait
+#
+# Puis http://127.0.0.1:8084 (boutique), 8085 (banque simulée), 8086 (emails). Il faut ce fichier et le dossier infra/.
+#
+# Obligatoires, sans valeur par défaut (infra/creer-secrets.sh les tire tous) :
+#   ORDERS_APP_SECRET, STOCK_APP_SECRET, PAYMENT_APP_SECRET, NOTIFICATION_APP_SECRET, BANK_APP_SECRET ;
+#   ORDERS_DB_PASSWORD … NOTIFICATION_DB_PASSWORD, ORDERS_AMQP_PASSWORD … NOTIFICATION_AMQP_PASSWORD, POSTGRES_PASSWORD ;
+#   BANK_API_TOKEN, BANK_WEBHOOK_SECRET.
+# Un secret absent ou vide arrête « docker compose » ; une valeur du dépôt arrête le service « secrets », que RabbitMQ et
+# PostgreSQL attendent : « docker compose logs secrets » dit laquelle.
+#
+# Facultatives :
+#   IMAGE_PREFIX, IMAGE_TAG, IMAGE_SUFFIX  l'image d'un service est IMAGE_PREFIX + nom + IMAGE_SUFFIX : IMAGE_TAG.
+#                            En local : IMAGE_PREFIX=senior-nv4- IMAGE_SUFFIX=-prod (tests/construire-images.sh) ;
+#   ORDERS_PORT, BANK_PORT, MAILPIT_PORT   ouverts sur 127.0.0.1 seulement ;
+#   PAYMENT_DELAY            le temps donné pour payer, PT15M par défaut ;
+#   SHOP_PUBLIC_URL, BANK_PUBLIC_URL       les adresses vues du navigateur ;
+#   SYMFONY_TRUSTED_PROXIES  obligatoire derrière un proxy en https : son adresse ou son sous-réseau exact. Il doit
+#                            remplacer les en-têtes X-Forwarded-* du visiteur et transmettre Host tel quel.
+#
+# La banque simulée (bank, bank-migrate, bank-worker) est un outil d'essai : elle n'encaisse rien. Elle est ici pour que
+# la pile aille au bout d'une commande, du paiement au remboursement. Pour s'en passer, Paiement parle à une banque qui
+# suit la même API et appelle http://payment:8080/webhook/bank : donner BANK_INTERNAL_URL, BANK_PUBLIC_URL,
+# BANK_API_TOKEN et BANK_WEBHOOK_SECRET de cette banque, et démarrer avec
+# « --scale bank=0 --scale bank-worker=0 --scale bank-migrate=0 ».
+name: senior-nv4-prod
+
+# Nos conteneurs : rien à écrire dans l'image, aucune capacité, aucun nouveau privilège.
+x-durci: &durci
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+
+# Les seuls dossiers écrits : en mémoire, et à l'utilisateur des images. Le cache préparé à la construction reste en
+# lecture seule ; « pools » et var/share reçoivent ce que l'application ajoute en marchant, comme les requêtes de Doctrine
+# préparées à leur premier emploi.
+x-tmpfs: &tmpfs
+  - /tmp:mode=1777,size=64m
+  - /data:uid=10001,gid=10001,size=16m
+  - /config:uid=10001,gid=10001,size=16m
+  - /app/var/share:uid=10001,gid=10001,mode=700,size=32m
+  - /app/var/cache/prod/pools:uid=10001,gid=10001,mode=700,size=32m
+
+x-bank: &bank-shared
+  BANK_API_TOKEN: "${BANK_API_TOKEN:?BANK_API_TOKEN est obligatoire}"
+  BANK_WEBHOOK_SECRET: "${BANK_WEBHOOK_SECRET:?BANK_WEBHOOK_SECRET est obligatoire}"
+  BANK_PUBLIC_URL: "${BANK_PUBLIC_URL:-http://127.0.0.1:${BANK_PORT:-8085}}"
+  BANK_INTERNAL_URL: "${BANK_INTERNAL_URL:-http://bank:8080}"
+
+x-worker-health: &worker-health
+  # « messenger:stats » relit la file du worker : la base ou RabbitMQ répond, et la configuration est bonne.
+  test: ["CMD", "php", "bin/console", "messenger:stats", "incoming"]
+  interval: 30s
+  timeout: 10s
+  start_period: 30s
+  start_interval: 3s
+  retries: 3
+
+x-web-health: &web-health
+  # PHP répond, sans toucher la base : une panne de la base ne doit pas faire redémarrer un site sain.
+  test: ["CMD", "curl", "--fail", "--silent", "--max-time", "4", "--output", "/dev/null", "http://127.0.0.1:8080/sante/vivant"]
+  interval: 30s
+  timeout: 5s
+  start_period: 20s
+  start_interval: 1s
+  retries: 3
+
+services:
+  # Une seule fois, avant toute la pile : RabbitMQ et PostgreSQL sont des images officielles, qui accepteraient un mot de
+  # passe du dépôt et le garderaient dans leur volume.
+  secrets:
+    <<: *durci
+    image: "${IMAGE_PREFIX:-ghcr.io/baptistedev-fullstack/symfony-senior-nv4-}orders${IMAGE_SUFFIX:-}:${IMAGE_TAG:-latest}"
+    entrypoint: ["php", "/app/docker/verifier-environnement.php", "secrets"]
+    command: []
+    network_mode: none
+    restart: "no"
+    environment:
+      <<: *bank-shared
+      ORDERS_APP_SECRET: "${ORDERS_APP_SECRET:?ORDERS_APP_SECRET est obligatoire}"
+      STOCK_APP_SECRET: "${STOCK_APP_SECRET:?STOCK_APP_SECRET est obligatoire}"
+      PAYMENT_APP_SECRET: "${PAYMENT_APP_SECRET:?PAYMENT_APP_SECRET est obligatoire}"
+      NOTIFICATION_APP_SECRET: "${NOTIFICATION_APP_SECRET:?NOTIFICATION_APP_SECRET est obligatoire}"
+      BANK_APP_SECRET: "${BANK_APP_SECRET:?BANK_APP_SECRET est obligatoire}"
+      ORDERS_DB_PASSWORD: "${ORDERS_DB_PASSWORD:?ORDERS_DB_PASSWORD est obligatoire}"
+      STOCK_DB_PASSWORD: "${STOCK_DB_PASSWORD:?STOCK_DB_PASSWORD est obligatoire}"
+      PAYMENT_DB_PASSWORD: "${PAYMENT_DB_PASSWORD:?PAYMENT_DB_PASSWORD est obligatoire}"
+      NOTIFICATION_DB_PASSWORD: "${NOTIFICATION_DB_PASSWORD:?NOTIFICATION_DB_PASSWORD est obligatoire}"
+      ORDERS_AMQP_PASSWORD: "${ORDERS_AMQP_PASSWORD:?ORDERS_AMQP_PASSWORD est obligatoire}"
+      STOCK_AMQP_PASSWORD: "${STOCK_AMQP_PASSWORD:?STOCK_AMQP_PASSWORD est obligatoire}"
+      PAYMENT_AMQP_PASSWORD: "${PAYMENT_AMQP_PASSWORD:?PAYMENT_AMQP_PASSWORD est obligatoire}"
+      NOTIFICATION_AMQP_PASSWORD: "${NOTIFICATION_AMQP_PASSWORD:?NOTIFICATION_AMQP_PASSWORD est obligatoire}"
+      POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:?POSTGRES_PASSWORD est obligatoire}"
+
+  rabbitmq:
+    # rabbitmq:4-management-alpine (4.4.2)
+    image: rabbitmq@sha256:6d46b6db6905068152b2930d3301ec7a8ab5ed4b287e2c8f57f23c86a338cd5a
+    # Le nom de la machine fait partie du nom du nœud : s'il changeait, RabbitMQ ne retrouverait pas ses files.
+    hostname: rabbitmq
+    entrypoint: ["sh", "/infra/demarrer.sh"]
+    environment:
+      ORDERS_AMQP_PASSWORD: "${ORDERS_AMQP_PASSWORD:?ORDERS_AMQP_PASSWORD est obligatoire}"
+      STOCK_AMQP_PASSWORD: "${STOCK_AMQP_PASSWORD:?STOCK_AMQP_PASSWORD est obligatoire}"
+      PAYMENT_AMQP_PASSWORD: "${PAYMENT_AMQP_PASSWORD:?PAYMENT_AMQP_PASSWORD est obligatoire}"
+      NOTIFICATION_AMQP_PASSWORD: "${NOTIFICATION_AMQP_PASSWORD:?NOTIFICATION_AMQP_PASSWORD est obligatoire}"
+    restart: unless-stopped
+    stop_grace_period: 60s
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "check_port_connectivity"]
+      interval: 30s
+      timeout: 10s
+      start_period: 60s
+      start_interval: 2s
+      retries: 3
+    volumes:
+      - ./infra/rabbitmq:/infra:ro
+      - rabbitmq_data:/var/lib/rabbitmq
+    depends_on:
+      secrets: { condition: service_completed_successfully }
+
+  postgres:
+    # postgres:16-alpine
+    image: postgres@sha256:20edbde7749f822887a1a022ad526fde0a47d6b2be9a8364433605cf65099416
+    # Une erreur garde son message, sans la requête ni la ligne refusée : elles peuvent porter un email ou une référence.
+    command: ["postgres", "-c", "log_min_error_statement=panic", "-c", "log_error_verbosity=terse"]
+    environment:
+      ORDERS_DB_PASSWORD: "${ORDERS_DB_PASSWORD:?ORDERS_DB_PASSWORD est obligatoire}"
+      STOCK_DB_PASSWORD: "${STOCK_DB_PASSWORD:?STOCK_DB_PASSWORD est obligatoire}"
+      PAYMENT_DB_PASSWORD: "${PAYMENT_DB_PASSWORD:?PAYMENT_DB_PASSWORD est obligatoire}"
+      NOTIFICATION_DB_PASSWORD: "${NOTIFICATION_DB_PASSWORD:?NOTIFICATION_DB_PASSWORD est obligatoire}"
+      POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:?POSTGRES_PASSWORD est obligatoire}"
+    restart: unless-stopped
+    stop_grace_period: 60s
+    healthcheck:
+      # Par le réseau : par le socket, la base répondrait pendant son initialisation, avant d'ouvrir son port.
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres"]
+      interval: 5s
+      timeout: 5s
+      start_period: 60s
+      start_interval: 1s
+      retries: 6
+    volumes:
+      # Lu une seule fois, quand le volume est vide.
+      - ./infra/postgres/creer-bases.sh:/docker-entrypoint-initdb.d/creer-bases.sh:ro
+      - postgres_data:/var/lib/postgresql/data
+    depends_on:
+      secrets: { condition: service_completed_successfully }
+
+  # Reçoit tous les emails et n'en transmet aucun : http://127.0.0.1:8086
+  mailpit:
+    # axllent/mailpit:v1.35.1
+    image: axllent/mailpit@sha256:1f1a10999bb1ff72519f4d2693b1e08d878dd90f3beeb6abb5ecf1889f960721
+    environment:
+      MP_MAX_MESSAGES: 0
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${MAILPIT_PORT:-8086}:8025"
+
+  # La boutique. Une étape « migrate » par service, avant ses processus, qui ne migrent jamais eux-mêmes.
+  orders-migrate:
+    <<: *durci
+    image: "${IMAGE_PREFIX:-ghcr.io/baptistedev-fullstack/symfony-senior-nv4-}orders${IMAGE_SUFFIX:-}:${IMAGE_TAG:-latest}"
+    command: ["php", "bin/console", "doctrine:migrations:migrate", "--no-interaction", "--allow-no-migration"]
+    environment: &orders-env
+      APP_SECRET: "${ORDERS_APP_SECRET:?ORDERS_APP_SECRET est obligatoire}"
+      DATABASE_URL: "postgresql://orders:${ORDERS_DB_PASSWORD:?ORDERS_DB_PASSWORD est obligatoire}@postgres:5432/orders?serverVersion=16&charset=utf8"
+      MESSENGER_AMQP_DSN: "amqp://orders:${ORDERS_AMQP_PASSWORD:?ORDERS_AMQP_PASSWORD est obligatoire}@rabbitmq:5672/%2f"
+      DEFAULT_URI: "${SHOP_PUBLIC_URL:-http://127.0.0.1:${ORDERS_PORT:-8084}}"
+      BANK_PUBLIC_URL: "${BANK_PUBLIC_URL:-http://127.0.0.1:${BANK_PORT:-8085}}"
+      # Sans valeur ici : absente du conteneur si la machine ne la définit pas.
+      SYMFONY_TRUSTED_PROXIES:
+    tmpfs: *tmpfs
+    restart: "no"
+    depends_on:
+      postgres: { condition: service_healthy }
+
+  # Les pages de la boutique. Il n'attend pas RabbitMQ : on commande aussi sans lui.
+  orders:
+    <<: *durci
+    image: "${IMAGE_PREFIX:-ghcr.io/baptistedev-fullstack/symfony-senior-nv4-}orders${IMAGE_SUFFIX:-}:${IMAGE_TAG:-latest}"
+    environment: *orders-env
+    tmpfs: *tmpfs
+    ports:
+      - "127.0.0.1:${ORDERS_PORT:-8084}:8080"
+    restart: unless-stopped
+    stop_grace_period: 30s
+    healthcheck: *web-health
+    depends_on:
+      orders-migrate: { condition: service_completed_successfully }
+
+  orders-relay:
+    <<: *durci
+    image: "${IMAGE_PREFIX:-ghcr.io/baptistedev-fullstack/symfony-senior-nv4-}orders${IMAGE_SUFFIX:-}:${IMAGE_TAG:-latest}"
+    command: ["php", "bin/console", "messenger:consume", "outbox", "--time-limit=3600", "--memory-limit=96M"]
+    environment: *orders-env
+    tmpfs: *tmpfs
+    restart: unless-stopped
+    # Le temps de finir le message en cours.
+    stop_grace_period: 30s
+    healthcheck:
+      <<: *worker-health
+      test: ["CMD", "php", "bin/console", "messenger:stats", "outbox"]
+    depends_on:
+      orders-migrate: { condition: service_completed_successfully }
+      rabbitmq: { condition: service_healthy }
+
+  orders-worker:
+    <<: *durci
+    image: "${IMAGE_PREFIX:-ghcr.io/baptistedev-fullstack/symfony-senior-nv4-}orders${IMAGE_SUFFIX:-}:${IMAGE_TAG:-latest}"
+    command: ["php", "bin/console", "messenger:consume", "incoming", "--time-limit=3600", "--memory-limit=96M"]
+    environment: *orders-env
+    tmpfs: *tmpfs
+    restart: unless-stopped
+    # Le temps de finir le message en cours.
+    stop_grace_period: 30s
+    healthcheck:
+      <<: *worker-health
+      test: ["CMD", "php", "bin/console", "messenger:stats", "incoming"]
+    depends_on:
+      orders-migrate: { condition: service_completed_successfully }
+      rabbitmq: { condition: service_healthy }
+
+  stock-migrate:
+    <<: *durci
+    image: "${IMAGE_PREFIX:-ghcr.io/baptistedev-fullstack/symfony-senior-nv4-}stock${IMAGE_SUFFIX:-}:${IMAGE_TAG:-latest}"
+    command: ["sh", "-c", "php bin/console doctrine:migrations:migrate --no-interaction --allow-no-migration && php bin/console app:stock:install"]
+    environment: &stock-env
+      APP_SECRET: "${STOCK_APP_SECRET:?STOCK_APP_SECRET est obligatoire}"
+      DATABASE_URL: "postgresql://stock:${STOCK_DB_PASSWORD:?STOCK_DB_PASSWORD est obligatoire}@postgres:5432/stock?serverVersion=16&charset=utf8"
+      MESSENGER_AMQP_DSN: "amqp://stock:${STOCK_AMQP_PASSWORD:?STOCK_AMQP_PASSWORD est obligatoire}@rabbitmq:5672/%2f"
+    tmpfs: *tmpfs
+    restart: "no"
+    depends_on:
+      postgres: { condition: service_healthy }
+
+  stock-relay:
+    <<: *durci
+    image: "${IMAGE_PREFIX:-ghcr.io/baptistedev-fullstack/symfony-senior-nv4-}stock${IMAGE_SUFFIX:-}:${IMAGE_TAG:-latest}"
+    command: ["php", "bin/console", "messenger:consume", "outbox", "--time-limit=3600", "--memory-limit=96M"]
+    environment: *stock-env
+    tmpfs: *tmpfs
+    restart: unless-stopped
+    # Le temps de finir le message en cours.
+    stop_grace_period: 30s
+    healthcheck:
+      <<: *worker-health
+      test: ["CMD", "php", "bin/console", "messenger:stats", "outbox"]
+    depends_on:
+      stock-migrate: { condition: service_completed_successfully }
+      rabbitmq: { condition: service_healthy }
+
+  stock-worker:
+    <<: *durci
+    image: "${IMAGE_PREFIX:-ghcr.io/baptistedev-fullstack/symfony-senior-nv4-}stock${IMAGE_SUFFIX:-}:${IMAGE_TAG:-latest}"
+    command: ["php", "bin/console", "messenger:consume", "incoming", "--time-limit=3600", "--memory-limit=96M"]
+    environment: *stock-env
+    tmpfs: *tmpfs
+    restart: unless-stopped
+    # Le temps de finir le message en cours.
+    stop_grace_period: 30s
+    healthcheck:
+      <<: *worker-health
+      test: ["CMD", "php", "bin/console", "messenger:stats", "incoming"]
+    depends_on:
+      stock-migrate: { condition: service_completed_successfully }
+      rabbitmq: { condition: service_healthy }
+
+  # Contrôle les réglages avant de préparer la base.
+  payment-migrate:
+    <<: *durci
+    image: "${IMAGE_PREFIX:-ghcr.io/baptistedev-fullstack/symfony-senior-nv4-}payment${IMAGE_SUFFIX:-}:${IMAGE_TAG:-latest}"
+    command: ["sh", "-c", "php bin/console app:payment:check && php bin/console doctrine:migrations:migrate --no-interaction --allow-no-migration"]
+    environment: &payment-env
+      <<: *bank-shared
+      APP_SECRET: "${PAYMENT_APP_SECRET:?PAYMENT_APP_SECRET est obligatoire}"
+      DATABASE_URL: "postgresql://payment:${PAYMENT_DB_PASSWORD:?PAYMENT_DB_PASSWORD est obligatoire}@postgres:5432/payment?serverVersion=16&charset=utf8"
+      MESSENGER_AMQP_DSN: "amqp://payment:${PAYMENT_AMQP_PASSWORD:?PAYMENT_AMQP_PASSWORD est obligatoire}@rabbitmq:5672/%2f"
+      PAYMENT_DELAY: "${PAYMENT_DELAY:-PT15M}"
+    tmpfs: *tmpfs
+    restart: "no"
+    depends_on:
+      postgres: { condition: service_healthy }
+
+  # Reçoit les webhooks de la banque, par le réseau interne : aucun port publié.
+  payment:
+    <<: *durci
+    image: "${IMAGE_PREFIX:-ghcr.io/baptistedev-fullstack/symfony-senior-nv4-}payment${IMAGE_SUFFIX:-}:${IMAGE_TAG:-latest}"
+    environment: *payment-env
+    tmpfs: *tmpfs
+    restart: unless-stopped
+    stop_grace_period: 30s
+    healthcheck: *web-health
+    depends_on:
+      payment-migrate: { condition: service_completed_successfully }
+
+  payment-relay:
+    <<: *durci
+    image: "${IMAGE_PREFIX:-ghcr.io/baptistedev-fullstack/symfony-senior-nv4-}payment${IMAGE_SUFFIX:-}:${IMAGE_TAG:-latest}"
+    command: ["php", "bin/console", "messenger:consume", "outbox", "--time-limit=3600", "--memory-limit=96M"]
+    environment: *payment-env
+    tmpfs: *tmpfs
+    restart: unless-stopped
+    # Le temps de finir le message en cours.
+    stop_grace_period: 30s
+    healthcheck:
+      <<: *worker-health
+      test: ["CMD", "php", "bin/console", "messenger:stats", "outbox"]
+    depends_on:
+      payment-migrate: { condition: service_completed_successfully }
+      rabbitmq: { condition: service_healthy }
+
+  payment-worker:
+    <<: *durci
+    image: "${IMAGE_PREFIX:-ghcr.io/baptistedev-fullstack/symfony-senior-nv4-}payment${IMAGE_SUFFIX:-}:${IMAGE_TAG:-latest}"
+    command: ["php", "bin/console", "messenger:consume", "incoming", "--time-limit=3600", "--memory-limit=96M"]
+    environment: *payment-env
+    tmpfs: *tmpfs
+    restart: unless-stopped
+    # Le temps de finir le message en cours.
+    stop_grace_period: 30s
+    healthcheck:
+      <<: *worker-health
+      test: ["CMD", "php", "bin/console", "messenger:stats", "incoming"]
+    depends_on:
+      payment-migrate: { condition: service_completed_successfully }
+      rabbitmq: { condition: service_healthy }
+
+  # Les travaux internes : webhooks, dates limites, appels à la banque. Il n'attend ni RabbitMQ ni la banque.
+  payment-jobs:
+    <<: *durci
+    image: "${IMAGE_PREFIX:-ghcr.io/baptistedev-fullstack/symfony-senior-nv4-}payment${IMAGE_SUFFIX:-}:${IMAGE_TAG:-latest}"
+    command: ["php", "bin/console", "messenger:consume", "jobs", "bank_requests", "bank_refunds", "--time-limit=3600", "--memory-limit=96M"]
+    environment: *payment-env
+    tmpfs: *tmpfs
+    restart: unless-stopped
+    # Le temps de finir le message en cours.
+    stop_grace_period: 30s
+    healthcheck:
+      <<: *worker-health
+      test: ["CMD", "php", "bin/console", "messenger:stats", "jobs", "bank_requests", "bank_refunds"]
+    depends_on:
+      payment-migrate: { condition: service_completed_successfully }
+
+  notification-migrate:
+    <<: *durci
+    image: "${IMAGE_PREFIX:-ghcr.io/baptistedev-fullstack/symfony-senior-nv4-}notification${IMAGE_SUFFIX:-}:${IMAGE_TAG:-latest}"
+    command: ["php", "bin/console", "doctrine:migrations:migrate", "--no-interaction", "--allow-no-migration"]
+    environment: &notification-env
+      APP_SECRET: "${NOTIFICATION_APP_SECRET:?NOTIFICATION_APP_SECRET est obligatoire}"
+      DATABASE_URL: "postgresql://notification:${NOTIFICATION_DB_PASSWORD:?NOTIFICATION_DB_PASSWORD est obligatoire}@postgres:5432/notification?serverVersion=16&charset=utf8"
+      MESSENGER_AMQP_DSN: "amqp://notification:${NOTIFICATION_AMQP_PASSWORD:?NOTIFICATION_AMQP_PASSWORD est obligatoire}@rabbitmq:5672/%2f"
+      # Mailpit et rien d'autre, sans variable pour le changer : aucun email ne sort de la machine.
+      MAILER_DSN: "smtp://mailpit:1025?timeout=5"
+      SHOP_PUBLIC_URL: "${SHOP_PUBLIC_URL:-http://127.0.0.1:${ORDERS_PORT:-8084}}"
+    tmpfs: *tmpfs
+    restart: "no"
+    depends_on:
+      postgres: { condition: service_healthy }
+
+  notification-worker:
+    <<: *durci
+    image: "${IMAGE_PREFIX:-ghcr.io/baptistedev-fullstack/symfony-senior-nv4-}notification${IMAGE_SUFFIX:-}:${IMAGE_TAG:-latest}"
+    command: ["php", "bin/console", "messenger:consume", "incoming", "--time-limit=3600", "--memory-limit=96M"]
+    environment: *notification-env
+    tmpfs: *tmpfs
+    restart: unless-stopped
+    # Le temps de finir le message en cours.
+    stop_grace_period: 30s
+    healthcheck:
+      <<: *worker-health
+      test: ["CMD", "php", "bin/console", "messenger:stats", "incoming"]
+    depends_on:
+      notification-migrate: { condition: service_completed_successfully }
+      rabbitmq: { condition: service_healthy }
+      mailpit: { condition: service_started }
+
+  # La banque simulée, un outil d'essai hors des services (voir en tête). Elle n'attend ni RabbitMQ ni PostgreSQL.
+  bank-migrate:
+    <<: *durci
+    image: "${IMAGE_PREFIX:-ghcr.io/baptistedev-fullstack/symfony-senior-nv4-}bank${IMAGE_SUFFIX:-}:${IMAGE_TAG:-latest}"
+    command: ["sh", "-c", "php bin/console app:bank:check && php bin/console doctrine:migrations:migrate --no-interaction --allow-no-migration"]
+    environment: &bank-env
+      <<: *bank-shared
+      APP_SECRET: "${BANK_APP_SECRET:?BANK_APP_SECRET est obligatoire}"
+      DEFAULT_URI: "${BANK_PUBLIC_URL:-http://127.0.0.1:${BANK_PORT:-8085}}"
+      SHOP_PUBLIC_URL: "${SHOP_PUBLIC_URL:-http://127.0.0.1:${ORDERS_PORT:-8084}}"
+      PAYMENT_WEBHOOK_URL: "${PAYMENT_WEBHOOK_URL:-http://payment:8080/webhook/bank}"
+      # SQLite, dans un volume partagé par le site et son worker. Il prend le propriétaire du dossier /data de l'image.
+      DATABASE_URL: "sqlite:////data/bank.db"
+    tmpfs: &bank-tmpfs
+      - /tmp:mode=1777,size=64m
+      - /config:uid=10001,gid=10001,size=16m
+      - /app/var/share:uid=10001,gid=10001,mode=700,size=32m
+      - /app/var/cache/prod/pools:uid=10001,gid=10001,mode=700,size=32m
+    volumes: &bank-volumes
+      - bank_data:/data
+    restart: "no"
+    depends_on:
+      secrets: { condition: service_completed_successfully }
+
+  bank:
+    <<: *durci
+    image: "${IMAGE_PREFIX:-ghcr.io/baptistedev-fullstack/symfony-senior-nv4-}bank${IMAGE_SUFFIX:-}:${IMAGE_TAG:-latest}"
+    environment: *bank-env
+    tmpfs: *bank-tmpfs
+    volumes: *bank-volumes
+    ports:
+      - "127.0.0.1:${BANK_PORT:-8085}:8080"
+    restart: unless-stopped
+    stop_grace_period: 30s
+    healthcheck: *web-health
+    depends_on:
+      bank-migrate: { condition: service_completed_successfully }
+
+  bank-worker:
+    <<: *durci
+    image: "${IMAGE_PREFIX:-ghcr.io/baptistedev-fullstack/symfony-senior-nv4-}bank${IMAGE_SUFFIX:-}:${IMAGE_TAG:-latest}"
+    command: ["php", "bin/console", "app:bank:run", "--time-limit=3600", "-v"]
+    environment: *bank-env
+    tmpfs: *bank-tmpfs
+    volumes: *bank-volumes
+    restart: unless-stopped
+    # Le temps de finir l'envoi en cours.
+    stop_grace_period: 10s
+    healthcheck:
+      <<: *worker-health
+      test: ["CMD", "php", "bin/console", "dbal:run-sql", "SELECT COUNT(*) FROM outgoing_webhook"]
+    depends_on:
+      bank-migrate: { condition: service_completed_successfully }
+
+volumes:
+  rabbitmq_data:
+  postgres_data:
+  bank_data:
