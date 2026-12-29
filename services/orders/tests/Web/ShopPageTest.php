@@ -89,13 +89,26 @@ final class ShopPageTest extends ShopWebTestCase
         $shown = $this->foreignPost(['email' => 'lea@exemple.fr', 'quantities' => ['TASSE' => '1']]);
         self::assertNotSame(self::FORM, $shown->filter('input[name="form_id"]')->attr('value'));
 
-        $this->client->submit($shown->selectButton('Commander')->form());
+        $this->client->submit($shown->selectButton('Commander')->form(['email' => 'lea@exemple.fr', 'quantities[TASSE]' => '1']));
         self::assertResponseStatusCodeSame(303);
         $victim = (string) $this->client->getResponse()->headers->get('Location');
 
         $this->post('/commander', ['form_id' => self::FORM, 'email' => 'pirate@exemple.fr', 'quantities' => ['TASSE' => '1']]);
 
         self::assertNotSame($victim, $this->client->getResponse()->headers->get('Location'));
+    }
+
+    /** Reprises, ces valeurs feraient commander à la victime ce que l'autre site a choisi, à l'adresse qu'il a choisie. */
+    public function testNothingFromAForeignPostIsShownAgain(): void
+    {
+        $shown = $this->foreignPost(['email' => 'pirate@exemple.fr', 'quantities' => ['TASSE' => '9', 'THEIERE' => 'abc']]);
+
+        self::assertResponseStatusCodeSame(422);
+        self::assertStringContainsString('Cet envoi n’a pas pu être vérifié', $this->page());
+        self::assertSame(['', '', '', '', ''], $shown->filter('input[name^="quantities["], input[name="email"]')->extract(['value']));
+        foreach (['pirate', 'abc', self::FORM] as $foreign) {
+            self::assertStringNotContainsString($foreign, (string) $this->client->getResponse()->getContent());
+        }
     }
 
     public function testAForeignPostWithAUsedIdentifierNeverLeadsToTheOrder(): void

@@ -15,7 +15,8 @@ use Symfony\Component\Routing\Attribute\Route;
 use Symfony\Component\Uid\Uuid;
 
 /**
- * Le formulaire de commande. Un envoi réussi mène à la page de la commande ; un envoi refusé réaffiche ce qui a été tapé.
+ * Le formulaire de commande. Un envoi réussi mène à la page de la commande ; un envoi refusé réaffiche ce qui a été tapé,
+ * sauf s'il vient peut-être d'un autre site.
  */
 final class ShopController extends AbstractController
 {
@@ -41,17 +42,17 @@ final class ShopController extends AbstractController
     #[Route('/commander', name: 'app_order_place', methods: ['POST'])]
     public function place(Request $request): Response
     {
+        // Rien de l'envoi n'est lu ni réaffiché avant ce contrôle. Un autre site aurait choisi les articles et l'email,
+        // que la personne n'aurait plus qu'à confirmer, et le « form_id », avec lequel il retrouverait sa commande.
+        if (!$this->isCsrfTokenValid('submit', PostedForm::field($request, '_token'))) {
+            return $this->page(errors: ['form' => self::UNVERIFIED]);
+        }
+
         $quantities = $request->request->all()['quantities'] ?? [];
         $quantities = \is_array($quantities) ? $quantities : [];
         // Les espaces d'un copier-coller, pas les retours à la ligne : ceux-là refusent l'adresse.
         $email = trim(PostedForm::field($request, 'email'), " \t");
-
-        // Le « form_id » reçu n'est lu et réaffiché qu'après ce contrôle : un autre site l'aurait choisi, puis le
-        // connaîtrait, et avec lui la commande que la personne enverrait depuis la page réaffichée.
-        if (!$this->isCsrfTokenValid('submit', PostedForm::field($request, '_token'))) {
-            return $this->page(null, $quantities, $email, ['form' => self::UNVERIFIED]);
-        }
-        // Ensuite, un refus le garde : après un retour arrière, l'envoi corrigé retrouve la commande passée.
+        // Un refus garde l'identifiant du formulaire : après un retour arrière, l'envoi corrigé retrouve la commande passée.
         $formId = PostedForm::field($request, 'form_id');
         $formId = 1 === preg_match(self::FORM_ID, $formId) ? $formId : null;
         if (null === $formId) {
