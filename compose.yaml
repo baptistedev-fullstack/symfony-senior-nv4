@@ -25,6 +25,11 @@ x-bank: &bank-shared
   BANK_PUBLIC_URL: "${BANK_PUBLIC_URL:-http://127.0.0.1:${BANK_PORT:-8085}}"
   BANK_INTERNAL_URL: "http://bank:8080"
 
+# Coupées par défaut. Pour les voir dans Grafana, http://127.0.0.1:8087 :
+#   OTEL_SDK_DISABLED=false docker compose --profile traces up -d --wait
+x-traces: &traces
+  OTEL_SDK_DISABLED: "${OTEL_SDK_DISABLED:-true}"
+
 x-dev: &dev
   build:
     context: .
@@ -74,6 +79,9 @@ services:
   mailpit:
     # axllent/mailpit:v1.35.1
     image: axllent/mailpit@sha256:1f1a10999bb1ff72519f4d2693b1e08d878dd90f3beeb6abb5ecf1889f960721
+    environment:
+      # Sans limite : au-delà de 500 emails, il jetterait les plus anciens, et le bilan les croirait perdus.
+      MP_MAX_MESSAGES: 0
     ports:
       - "127.0.0.1:${MAILPIT_PORT:-8086}:8025"
 
@@ -82,6 +90,7 @@ services:
     <<: *dev
     profiles: [tools]
     environment: &stock-env
+      <<: *traces
       DATABASE_URL: "postgresql://stock:${STOCK_DB_PASSWORD:-stock-db-dev}@postgres:5432/stock?serverVersion=16&charset=utf8"
       MESSENGER_AMQP_DSN: "amqp://stock:${STOCK_AMQP_PASSWORD:-stock-amqp-dev}@rabbitmq:5672/%2f"
     volumes:
@@ -137,6 +146,7 @@ services:
   orders:
     <<: *dev
     environment: &orders-env
+      <<: *traces
       DATABASE_URL: "postgresql://orders:${ORDERS_DB_PASSWORD:-orders-db-dev}@postgres:5432/orders?serverVersion=16&charset=utf8"
       MESSENGER_AMQP_DSN: "amqp://orders:${ORDERS_AMQP_PASSWORD:-orders-amqp-dev}@rabbitmq:5672/%2f"
       # L'adresse de la boutique et celle de la banque, telles que le navigateur les voit.
@@ -197,7 +207,7 @@ services:
   payment:
     <<: *dev
     environment: &payment-env
-      <<: *bank-shared
+      <<: [*traces, *bank-shared]
       DATABASE_URL: "postgresql://payment:${PAYMENT_DB_PASSWORD:-payment-db-dev}@postgres:5432/payment?serverVersion=16&charset=utf8"
       MESSENGER_AMQP_DSN: "amqp://payment:${PAYMENT_AMQP_PASSWORD:-payment-amqp-dev}@rabbitmq:5672/%2f"
       # Le temps donné au client pour payer, en durée ISO 8601.
@@ -320,6 +330,7 @@ services:
     <<: *dev
     profiles: [tools]
     environment: &notification-env
+      <<: *traces
       DATABASE_URL: "postgresql://notification:${NOTIFICATION_DB_PASSWORD:-notification-db-dev}@postgres:5432/notification?serverVersion=16&charset=utf8"
       MESSENGER_AMQP_DSN: "amqp://notification:${NOTIFICATION_AMQP_PASSWORD:-notification-amqp-dev}@rabbitmq:5672/%2f"
       # Mailpit et rien d'autre, sans variable pour le changer : aucun email ne sort de la machine.
@@ -357,17 +368,92 @@ services:
       rabbitmq: { condition: service_healthy }
       mailpit: { condition: service_started }
 
-  # Lancé à la demande : ./service system-tests vendor/bin/phpunit
+  # Lancé à la demande, avec toute la pile : ./service system-tests vendor/bin/phpunit
+  # Il n'a pas la prise de Docker, qui donnerait toute la machine : couper un service est le travail des scripts de tests/.
   system-tests:
     <<: *dev
     profiles: [tools]
     environment:
       <<: [*amqp-passwords, *db-passwords]
+      BANK_API_TOKEN: "${BANK_API_TOKEN:-bank-api-token-dev}"
+      # Les adresses que le navigateur voit : la boutique et la banque refusent un formulaire venu d'ailleurs.
+      SHOP_PUBLIC_URL: "${SHOP_PUBLIC_URL:-http://127.0.0.1:${ORDERS_PORT:-8084}}"
+      BANK_PUBLIC_URL: "${BANK_PUBLIC_URL:-http://127.0.0.1:${BANK_PORT:-8085}}"
     volumes:
       - ./tools/system-tests:/app
       - ./contracts:/contracts:ro
+      # Comparés entre eux : la carte des événements, les classes des services et leur code recopié. Et leurs journaux.
+      - ./docs:/docs:ro
+      - ./services:/services:ro
+
+  # Garde les traces. Aucun service ne l'attend : arrêté, il ne fait perdre que des traces.
+  tempo:
+    <<: &locked
+      restart: unless-stopped
+      read_only: true
+      cap_drop: [ALL]
+      security_opt: ["no-new-privileges:true"]
+    profiles: [traces]
+    # grafana/tempo:3.1.2
+    image: grafana/tempo@sha256:9864b014568ad47fb5e8aab0a7b177c93fd4c0de73d80b2d7375a17cf0b0a731
+    command: ["-target=all", "-config.file=/etc/tempo/tempo.yaml"]
+    volumes:
+      - ./infra/observabilite/tempo.yaml:/etc/tempo/tempo.yaml:ro
+      - tempo_data:/var/tempo
+    healthcheck:
+      test: ["CMD", "/tempo", "-health"]
+      interval: 5s
+      timeout: 5s
+      retries: 24
+
+  # Montre les traces : http://127.0.0.1:8087, page « Explore ».
+  grafana:
+    <<: *locked
+    profiles: [traces]
+    # grafana/grafana:13.4.1
+    image: grafana/grafana@sha256:5733544633c2af3000acf7cb689848aaa9a87f8562d15e3f27b3f0f1341263a7
+    environment:
+      # Un autre nom que 127.0.0.1 est refusé : une page web pourrait sinon y faire pointer le sien, et lire les traces.
+      GF_SERVER_DOMAIN: 127.0.0.1
+      GF_SERVER_ENFORCE_DOMAIN: "true"
+      GF_SERVER_ROOT_URL: "http://127.0.0.1:${GRAFANA_PORT:-8087}/"
+      # Sans compte, car le port n'est ouvert que sur cette machine. VIEWERS_CAN_EDIT ouvre la page « Explore ».
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+      GF_USERS_VIEWERS_CAN_EDIT: "true"
+      GF_AUTH_DISABLE_LOGIN_FORM: "true"
+      GF_AUTH_BASIC_ENABLED: "false"
+      GF_SECURITY_DISABLE_INITIAL_ADMIN_CREATION: "true"
+      GF_USERS_DEFAULT_LANGUAGE: fr-FR
+      # Rien vers Internet : ni statistiques, ni mises à jour, ni actualités, ni greffons.
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES: "false"
+      GF_ANALYTICS_FEEDBACK_LINKS_ENABLED: "false"
+      GF_NEWS_NEWS_FEED_ENABLED: "false"
+      GF_SECURITY_DISABLE_GRAVATAR: "true"
+      GF_PLUGINS_PREINSTALL_DISABLED: "true"
+      GF_PLUGINS_PLUGIN_ADMIN_ENABLED: "false"
+      GF_PLUGINS_PUBLIC_KEY_RETRIEVAL_DISABLED: "true"
+      GF_LOG_LEVEL: warn
+    ports:
+      - "127.0.0.1:${GRAFANA_PORT:-8087}:3000"
+    volumes:
+      - ./infra/observabilite/grafana/sources.yaml:/etc/grafana/provisioning/datasources/sources.yaml:ro
+      - grafana_data:/var/lib/grafana
+    tmpfs:
+      - /tmp:mode=1777,size=64m
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "--silent", "--max-time", "4", "--output", "/dev/null", "http://127.0.0.1:3000/api/health"]
+      interval: 5s
+      timeout: 5s
+      retries: 24
+    depends_on:
+      tempo: { condition: service_healthy }
 
 volumes:
   rabbitmq_data:
   postgres_data:
   bank_data:
+  tempo_data:
+  grafana_data:

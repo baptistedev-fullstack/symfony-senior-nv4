@@ -15,9 +15,13 @@ use App\Infrastructure\Messaging\Published\OrderContact;
 use App\Infrastructure\Messaging\Published\OrderPlaced;
 use App\Infrastructure\Messaging\Published\OrderRefused;
 use Symfony\Component\Messenger\MessageBusInterface;
+use Symfony\Component\Messenger\Stamp\CorrelationStamp;
 
 /**
  * Traduit chaque fait de la Commande en événement publié. Il entre dans l'outbox, dans la transaction du cas d'usage.
+ *
+ * L'identifiant de la commande est aussi celui de corrélation : les autres services le recopient, et l'annulation, qui
+ * vient d'une autre requête, garde ainsi le même.
  */
 final readonly class QueuedOrderEvents implements OrderEvents
 {
@@ -38,7 +42,7 @@ final readonly class QueuedOrderEvents implements OrderEvents
                 OrderWasRefused::class => new OrderRefused($event->orderId, $event->reason->value),
                 OrderWasCancelled::class => new OrderCancelled($event->orderId),
                 default => throw new \LogicException('Événement sans traduction : '.$event::class),
-            });
+            }, [new CorrelationStamp($event->orderId)]);
         }
     }
 }

@@ -26,6 +26,9 @@
         <server name="BANK_API_TOKEN" value="jeton-des-essais" force="true" />
         <env name="BANK_WEBHOOK_SECRET" value="whsec_c2VjcmV0LWRlcy1lc3NhaXMtc2VjcmV0LWRlcy1lc3NhaXM=" force="true" />
         <server name="BANK_WEBHOOK_SECRET" value="whsec_c2VjcmV0LWRlcy1lc3NhaXMtc2VjcmV0LWRlcy1lc3NhaXM=" force="true" />
+        <!-- Compose peut allumer les traces : les tests qui en veulent construisent les leurs. -->
+        <env name="OTEL_SDK_DISABLED" value="true" force="true" />
+        <server name="OTEL_SDK_DISABLED" value="true" force="true" />
     </php>
 
     <testsuites>

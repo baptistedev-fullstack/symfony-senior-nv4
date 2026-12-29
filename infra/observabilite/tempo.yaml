@@ -1,0 +1,40 @@
+# Tempo : les traces, en un seul processus, gardées 24 h dans le volume /var/tempo.
+server:
+  http_listen_port: 3200
+  log_level: warn
+
+distributor:
+  receivers:
+    otlp:
+      protocols:
+        http:
+          endpoint: 0.0.0.0:4318
+
+storage:
+  trace:
+    backend: local
+    local:
+      path: /var/tempo/blocks
+    wal:
+      path: /var/tempo/wal
+
+# Une recherche ignore les traces des dernières secondes, peut-être incomplètes : 5 au lieu de 30.
+# Par son identifiant, une trace se lit tout de suite.
+query_frontend:
+  query_end_cutoff: 5s
+
+# Le ménage des traces de plus de 24 h. Quand il n'a rien à faire, Tempo écrit « no jobs found » en erreur : ce n'est pas
+# une panne. Un essai toutes les 5 minutes suffit.
+backend_worker:
+  backoff:
+    min_period: 5m
+    max_period: 5m
+
+overrides:
+  defaults:
+    compaction:
+      block_retention: 24h
+
+# Rien n'est envoyé à Grafana Labs.
+usage_report:
+  reporting_enabled: false

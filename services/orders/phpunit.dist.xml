@@ -19,6 +19,9 @@
         <!-- L'adresse publique, qui n'est pas l'hôte par lequel le client de test entre : « localhost ». -->
         <server name="DEFAULT_URI" value="http://127.0.0.1:8084" force="true" />
         <server name="BANK_PUBLIC_URL" value="http://127.0.0.1:8085" force="true" />
+        <!-- Compose peut allumer les traces : les tests qui en veulent construisent les leurs. -->
+        <env name="OTEL_SDK_DISABLED" value="true" force="true" />
+        <server name="OTEL_SDK_DISABLED" value="true" force="true" />
     </php>
 
     <testsuites>

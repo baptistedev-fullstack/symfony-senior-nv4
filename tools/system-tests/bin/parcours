@@ -1,0 +1,83 @@
+#!/usr/bin/env php
+<?php
+
+// Un geste à la fois, pour les scripts de tests/ : ./service system-tests bin/parcours <geste> …
+
+use App\BankClient;
+use App\Broker;
+use App\Databases;
+use App\Shop;
+use App\Stack;
+
+require dirname(__DIR__).'/vendor/autoload.php';
+
+const USAGE = <<<'TXT'
+    bin/parcours commander <email> <REF=quantité>…   écrit la référence de la commande
+    bin/parcours identifiant <référence>             écrit son identifiant interne
+    bin/parcours attendre <référence> <état> [s]     checking, to_pay, confirmed, refused ou cancelled
+    bin/parcours banque <référence> <choix>          pay, decline ou late
+    bin/parcours annuler <référence>
+    bin/parcours calme [s]                           attend que plus rien ne bouge
+    bin/parcours outbox <référence> <type>           écrit l'identifiant du message qui attend chez Commande
+    bin/parcours publier <compte> <type> <référence> [identifiant]   publie un événement qui ne porte que la commande
+
+    TXT;
+
+$databases = new Databases();
+$bank = new BankClient($databases);
+$shop = new Shop();
+[$gesture, $arguments] = [$_SERVER['argv'][1] ?? '', array_slice($_SERVER['argv'], 2)];
+
+try {
+    switch ($gesture) {
+        case 'commander':
+            $quantities = [];
+            foreach (array_slice($arguments, 1) as $line) {
+                [$ref, $quantity] = explode('=', $line, 2) + [1 => ''];
+                $quantities[$ref] = (int) $quantity;
+            }
+            echo $shop->order($quantities, $arguments[0]), "\n";
+            break;
+        case 'identifiant':
+            echo $databases->orderId($arguments[0]), "\n";
+            break;
+        case 'attendre':
+            $shop->waitFor($arguments[0], $arguments[1], (int) ($arguments[2] ?? 30));
+            break;
+        case 'banque':
+            $choice = $arguments[1];
+            if (!in_array($choice, ['pay', 'decline', 'late'], true)) {
+                throw new RuntimeException("La banque ne propose pas « $choice ».");
+            }
+            $bank->act($databases->orderId($arguments[0]), $choice);
+            break;
+        case 'annuler':
+            $shop->cancel($arguments[0]);
+            break;
+        case 'calme':
+            (new Stack($databases, new Broker(), $bank))->waitUntilSettled((int) ($arguments[0] ?? 90));
+            break;
+        case 'outbox':
+            $rows = $databases->rows('orders', <<<'SQL'
+                SELECT (headers::json->>'X-Message-Stamp-Symfony\Component\Messenger\Stamp\MessageIdStamp')::json->0->>'id' AS id
+                FROM messenger_messages
+                WHERE queue_name = 'outbox' AND body::json->>'orderId' = ? AND headers::json->>'type' = ?
+                SQL, [$databases->orderId($arguments[0]), $arguments[1]]);
+            echo $rows[0]['id'] ?? throw new RuntimeException("Aucun {$arguments[1]} de cette commande n'attend."), "\n";
+            break;
+        case 'publier':
+            [$account, $type, $reference] = $arguments;
+            $orderId = $databases->orderId($reference);
+            (new Broker())->publish($account, "events_$account", $type, json_encode(['orderId' => $orderId], \JSON_THROW_ON_ERROR), [
+                'user_id' => $account,
+                'headers' => ['type' => $type, 'message_id' => $arguments[3] ?? bin2hex(random_bytes(16)), 'correlation_id' => $orderId],
+            ]);
+            break;
+        default:
+            fwrite(\STDERR, USAGE);
+            exit(64);
+    }
+} catch (Throwable $error) {
+    fwrite(\STDERR, $error->getMessage()."\n");
+    exit(1);
+}

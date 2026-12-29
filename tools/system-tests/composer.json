@@ -26,6 +26,11 @@
         "phpstan/phpstan": "^2.4",
         "phpunit/phpunit": "^13.5"
     },
+    "autoload": {
+        "psr-4": {
+            "App\\": "src/"
+        }
+    },
     "autoload-dev": {
         "psr-4": {
             "App\\Tests\\": "tests/"

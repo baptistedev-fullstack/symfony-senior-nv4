@@ -2,6 +2,8 @@
 
 namespace App\Infrastructure\Messaging;
 
+use App\Infrastructure\Tracing\TraceStamp;
+use App\Infrastructure\Tracing\TraceStampHeaderMapper;
 use Symfony\Component\DependencyInjection\Attribute\AsDecorator;
 use Symfony\Component\DependencyInjection\Attribute\AutowireDecorated;
 use Symfony\Component\Messenger\Bridge\Amqp\Transport\AmqpStamp;
@@ -32,6 +34,7 @@ final readonly class BoundedSerializer implements SerializerInterface
         'message_id' => 190,
         'correlation_id' => 255,
         'causation_id' => 255,
+        TraceStampHeaderMapper::HEADER => 55,
         'X-Message-Stamp-'.RedeliveryStamp::class => 1000,
     ];
 
@@ -79,7 +82,13 @@ final readonly class BoundedSerializer implements SerializerInterface
     private static function known(array $headers): array
     {
         // Un en-tête AMQP peut aussi être un nombre, une date ou une liste. Aucun des nôtres ne l'est.
-        return array_filter(array_intersect_key($headers, self::HEADERS), \is_string(...));
+        $known = array_filter(array_intersect_key($headers, self::HEADERS), \is_string(...));
+        // La trace ne sert qu'à suivre la commande : mal écrite, elle est ôtée, et le message reste lisible.
+        if (1 !== preg_match(TraceStamp::FORMAT, $known[TraceStampHeaderMapper::HEADER] ?? '')) {
+            unset($known[TraceStampHeaderMapper::HEADER]);
+        }
+
+        return $known;
     }
 
     /**

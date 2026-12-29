@@ -12,6 +12,8 @@ use PHPUnit\Framework\Attributes\TestWith;
 use Symfony\Bundle\FrameworkBundle\KernelBrowser;
 use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
 use Symfony\Component\Clock\Test\ClockSensitiveTrait;
+use Symfony\Component\Messenger\Stamp\CorrelationStamp;
+use Symfony\Component\Messenger\Transport\Receiver\ListableReceiverInterface;
 
 /**
  * Le webhook tel que la banque l'envoie, octet par octet : Standard Webhooks, signé ici à la main.
@@ -91,6 +93,34 @@ final class BankWebhookTest extends WebTestCase
         self::runJobs('jobs');
 
         self::assertEquals(new PaymentState(['paid'], ['payment.succeeded.v1']), self::state());
+    }
+
+    /** La banque répond par une nouvelle requête : la commande qu'elle cite garde pourtant le même suivi. */
+    #[TestWith([self::ORDER, self::ORDER])]
+    #[TestWith(['camille.secret@exemple.fr', null])]
+    public function testTheAnswerIsFollowedByItsOrder(string $reference, ?string $correlation): void
+    {
+        self::getContainer()->get(TestHandler::class)->clear();
+        $this->send(['data' => ['reference' => $reference] + self::DATA]);
+
+        $jobs = self::getContainer()->get('messenger.transport.jobs');
+        self::assertInstanceOf(ListableReceiverInterface::class, $jobs);
+        [$job] = [...$jobs->all()];
+        $found = (string) $job->last(CorrelationStamp::class)?->getId();
+        self::assertSame($correlation, $found === $correlation ? $found : null);
+        self::assertStringNotContainsString('camille', $found);
+        // Les lignes écrites pendant la requête le portent déjà.
+        $written = array_filter(array_map(static fn ($record): ?string => $record->extra['correlation_id'] ?? null, self::getContainer()->get(TestHandler::class)->getRecords()));
+        self::assertNotEmpty($written);
+        self::assertSame([$found], array_values(array_unique($written)));
+
+        if (null !== $correlation) {
+            self::runJobs('jobs');
+            $outbox = self::getContainer()->get('messenger.transport.outbox');
+            self::assertInstanceOf(ListableReceiverInterface::class, $outbox);
+            [$event] = [...$outbox->all()];
+            self::assertSame($correlation, $event->last(CorrelationStamp::class)?->getId());
+        }
     }
 
     /** L'heure du paiement décide, et non celle de l'annonce. */

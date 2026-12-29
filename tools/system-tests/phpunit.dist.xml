@@ -9,6 +9,7 @@
          failOnWarning="true"
          bootstrap="vendor/autoload.php"
          cacheDirectory=".phpunit.cache"
+         defaultTestSuite="ensemble"
 >
     <php>
         <ini name="display_errors" value="1" />
@@ -16,8 +17,14 @@
     </php>
 
     <testsuites>
-        <testsuite name="Essais de l'ensemble">
+        <!-- Avec toute la pile. -->
+        <testsuite name="ensemble">
             <directory>tests</directory>
+            <exclude>tests/BrokerTopologyTest.php</exclude>
+        </testsuite>
+        <!-- Avec RabbitMQ seul : ces tests relisent dans les files ce qu'un worker y prendrait. -->
+        <testsuite name="rabbitmq">
+            <file>tests/BrokerTopologyTest.php</file>
         </testsuite>
     </testsuites>
 </phpunit>

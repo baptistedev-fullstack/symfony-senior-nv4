@@ -20,6 +20,9 @@
         <server name="MAILER_DSN" value="null://null" force="true" />
         <env name="SHOP_PUBLIC_URL" value="http://127.0.0.1:8084" force="true" />
         <server name="SHOP_PUBLIC_URL" value="http://127.0.0.1:8084" force="true" />
+        <!-- Compose peut allumer les traces : les tests qui en veulent construisent les leurs. -->
+        <env name="OTEL_SDK_DISABLED" value="true" force="true" />
+        <server name="OTEL_SDK_DISABLED" value="true" force="true" />
     </php>
 
     <testsuites>

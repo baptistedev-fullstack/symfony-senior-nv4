@@ -15,6 +15,9 @@
         <ini name="error_reporting" value="-1" />
         <server name="APP_ENV" value="test" force="true" />
         <server name="SHELL_VERBOSITY" value="-1" />
+        <!-- Compose peut allumer les traces : les tests qui en veulent construisent les leurs. -->
+        <env name="OTEL_SDK_DISABLED" value="true" force="true" />
+        <server name="OTEL_SDK_DISABLED" value="true" force="true" />
     </php>
 
     <testsuites>

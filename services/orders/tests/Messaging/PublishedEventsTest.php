@@ -113,6 +113,17 @@ final class PublishedEventsTest extends KernelTestCase
     }
 
     /**
+     * La commande et son annulation viennent de deux requêtes : leur seul lien est l'identifiant de la commande.
+     */
+    #[DataProvider('publishedEvents')]
+    public function testAnEventIsFollowedByItsOrder(string $type): void
+    {
+        $this->publishOneOfEach();
+
+        self::assertSame(self::ORDER, $this->waiting()[$type]['correlation'] ?? null);
+    }
+
+    /**
      * Un message peut attendre pendant une mise en production : renommer une classe ne doit pas le perdre.
      */
     public function testWaitingMessagesNameNoClassOfTheService(): void
@@ -159,7 +170,7 @@ final class PublishedEventsTest extends KernelTestCase
     /**
      * Ce qui attend dans l'outbox, écrit comme le relais l'enverra.
      *
-     * @return array<string, array{json: string, stamp: ?AmqpStamp}> par type
+     * @return array<string, array{json: string, stamp: ?AmqpStamp, correlation: ?string}> par type
      */
     private function waiting(): array
     {
@@ -171,7 +182,7 @@ final class PublishedEventsTest extends KernelTestCase
             $kept = $envelope->last(OutboxStamp::class)?->getSenderStamps()[AmqpStamp::class] ?? null;
             [$stamp] = null === $kept ? [null] : unserialize((string) base64_decode($kept, true));
             $sent = self::getContainer()->get('messenger.transport.interop_serializer')->encode($envelope);
-            $waiting[$sent['headers']['type'] ?? ''] = ['json' => $sent['body'], 'stamp' => $stamp instanceof AmqpStamp ? $stamp : null];
+            $waiting[$sent['headers']['type'] ?? ''] = ['json' => $sent['body'], 'stamp' => $stamp instanceof AmqpStamp ? $stamp : null, 'correlation' => $sent['headers']['correlation_id'] ?? null];
         }
 
         return $waiting;

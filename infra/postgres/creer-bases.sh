@@ -20,9 +20,13 @@ done
 sql --command 'REVOKE ALL ON DATABASE postgres, template1 FROM PUBLIC'
 
 # Le compte des essais d'ensemble et les bases de test n'existent que si ce mot de passe est donné : jamais par défaut en production.
+# Ce compte lit les quatre bases, pour le bilan, et n'écrit dans aucune.
 if [ -n "${ESSAIS_DB_PASSWORD:-}" ]; then
     sql --set password="$ESSAIS_DB_PASSWORD" <<'SQL'
 CREATE ROLE essais LOGIN PASSWORD :'password';
+GRANT CONNECT ON DATABASE orders, stock, payment, notification TO essais;
+-- Lire toutes les tables, celles que les migrations créeront comprises.
+GRANT pg_read_all_data TO essais;
 SQL
 
     # Les tests d'un service ont leur propre base : son compte n'a pas le droit d'en créer.

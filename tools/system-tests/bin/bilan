@@ -1,0 +1,44 @@
+#!/usr/bin/env php
+<?php
+
+// Le bilan : ./service system-tests bin/bilan [--final]
+// Code 0 : tout est juste. 1 : quelque chose est faux. 2 : aucun bilan possible.
+
+use App\BankClient;
+use App\Broker;
+use App\Databases;
+use App\Report;
+
+require dirname(__DIR__).'/vendor/autoload.php';
+
+$options = array_slice($_SERVER['argv'], 1);
+if ([] !== array_diff($options, ['--final'])) {
+    fwrite(\STDERR, "Usage : bin/bilan [--final]\n");
+    exit(2);
+}
+$final = [] !== $options;
+
+try {
+    $databases = new Databases();
+    $report = Report::read($databases, new Broker(), new BankClient($databases), $final);
+} catch (Throwable $error) {
+    fwrite(\STDERR, "Aucun bilan : {$error->getMessage()}\n");
+    exit(2);
+}
+
+$total = array_sum($report->orders);
+echo "$total commandes contrôlées", 0 === $total ? '' : ' : '.implode(', ', array_map(static fn (string $status, int $count): string => "$count $status", array_keys($report->orders), $report->orders)), ". {$report->emails} emails attendus et partis.\n";
+foreach (['À savoir' => $report->notes, 'En cours' => $report->pending, 'FAUX' => $report->errors] as $title => $lines) {
+    foreach ($lines as $line) {
+        echo "$title — $line\n";
+    }
+}
+if ([] !== $report->errors) {
+    exit(1);
+}
+if ($final && 0 === $total) {
+    // Sans commande, un bilan juste ne prouverait rien.
+    fwrite(\STDERR, "Aucun bilan : aucune commande n'a été passée.\n");
+    exit(2);
+}
+echo $final ? "Bilan juste : tout est terminé.\n" : "Bilan juste à cet instant.\n";

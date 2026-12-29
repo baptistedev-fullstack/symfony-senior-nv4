@@ -46,6 +46,49 @@ final class DatabaseIsolationTest extends TestCase
     }
 
     /**
+     * Le compte du bilan lit les quatre bases, et rien d'autre : ni les bases de test, ni une écriture.
+     */
+    #[DataProvider('accounts')]
+    public function testTheReportAccountOnlyReads(string $service): void
+    {
+        foreach ([$service.'_test', 'postgres', 'template1'] as $database) {
+            try {
+                $this->open('essais', $database);
+                self::fail("Le compte essais ouvre la base $database.");
+            } catch (\PDOException $e) {
+                self::assertStringContainsString("permission denied for database \"$database\"", $e->getMessage());
+            }
+        }
+
+        $database = $this->open('essais', $service);
+        self::assertIsInt($this->read($database, 'SELECT COUNT(*) FROM messenger_messages'));
+        self::assertSame('0', $this->read($database, "SELECT COUNT(*)::text FROM pg_roles WHERE rolname = 'essais' AND (rolsuper OR rolcreaterole OR rolcreatedb OR rolreplication OR rolbypassrls)"));
+
+        // Ce n'est pas un simple réglage de la session, que n'importe qui peut changer : le droit manque.
+        $database->exec('SET default_transaction_read_only = off');
+        foreach ([
+            "INSERT INTO messenger_messages (body, headers, queue_name, created_at, available_at) VALUES ('', '', '', now(), now())",
+            "UPDATE messenger_messages SET body = ''",
+            'DELETE FROM messenger_messages',
+            'TRUNCATE messenger_messages',
+            'DROP TABLE messenger_messages',
+            'SELECT * FROM messenger_messages FOR UPDATE',
+            'CREATE TABLE essai (id INT)',
+            'CREATE TEMPORARY TABLE essai (id INT)',
+            "SELECT setval('messenger_messages_id_seq', 1)",
+            "SET ROLE $service",
+        ] as $sql) {
+            try {
+                $database->exec($sql);
+                self::fail("Le compte essais a pu : $sql");
+            } catch (\PDOException $e) {
+                // 42501 : droit insuffisant. Une faute dans la requête aurait un autre code.
+                self::assertSame('42501', $e->getCode(), $e->getMessage());
+            }
+        }
+    }
+
+    /**
      * @return iterable<string, array{string}>
      */
     public static function accounts(): iterable
