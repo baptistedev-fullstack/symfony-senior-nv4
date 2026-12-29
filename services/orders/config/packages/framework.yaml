@@ -1,0 +1,8 @@
+# yaml-language-server: $schema=../schema.json
+# Ni session ni protection CSRF par session : la boutique n'a pas de compte.
+framework:
+    secret: '%env(APP_SECRET)%'
+
+when@test:
+    framework:
+        test: true
