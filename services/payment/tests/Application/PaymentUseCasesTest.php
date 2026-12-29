@@ -99,7 +99,7 @@ final class PaymentUseCasesTest extends TestCase
         $this->clock->moveTo('2026-12-28 12:15:01 UTC');
 
         match ($reason) {
-            FailureReason::Declined => $this->settle->declined('1'),
+            FailureReason::Declined => $this->settle->declined('1', 'banque-1'),
             FailureReason::Expired => $this->settle->expired('1'),
             FailureReason::Unreachable => $this->settle->abandoned('1'),
         };
@@ -127,7 +127,7 @@ final class PaymentUseCasesTest extends TestCase
         $this->asked();
         $this->transaction->journal = [];
 
-        'prepare' === $useCase ? $this->prepare->amount('1', 1600) : $this->settle->declined('1');
+        'prepare' === $useCase ? $this->prepare->amount('1', 1600) : $this->settle->declined('1', 'banque-1');
 
         self::assertSame(['lock payment', 'save payment', 'publish'], $this->transaction->journal);
     }
@@ -139,7 +139,7 @@ final class PaymentUseCasesTest extends TestCase
      */
     #[TestWith(['opened', ['banque-1', 'http://banque/1']])]
     #[TestWith(['received', ['banque-1', 1600, new \DateTimeImmutable('2026-12-28 12:15:00 UTC')]])]
-    #[TestWith(['declined', []])]
+    #[TestWith(['declined', ['banque-1']])]
     #[TestWith(['expired', []])]
     #[TestWith(['abandoned', []])]
     #[TestWith(['cancelled', []])]

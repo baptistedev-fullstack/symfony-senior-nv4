@@ -70,7 +70,7 @@ final class EveryArrivalOrderTest extends TestCase
             'page' => $payment->open('banque-1', 'http://banque/1'),
             'payé' => $payment->receive('banque-1', 1600, $limit),
             'payé en retard' => $payment->receive('banque-1', 1600, $limit->modify('+5 seconds')),
-            'refusé' => $payment->decline(),
+            'refusé' => $payment->decline('banque-1'),
             'délai dépassé' => $payment->expire($limit->modify('+1 second')),
             'abandon' => $payment->abandon(),
             'annulé' => $payment->cancel(),

@@ -1,0 +1,11 @@
+# yaml-language-server: $schema=../schema.json
+webhook:
+    # Standard Webhooks : la signature couvre l'identifiant, l'heure d'envoi et le corps tel qu'il a été reçu.
+    signature_format: standard
+    # Cinq minutes, en secondes : plus tard, un webhook intercepté ne peut plus être renvoyé.
+    timestamp_tolerance: 300
+    # Sans transaction commune : BankWebhookConsumer ouvre la sienne.
+    message_bus: job.bus
+    routing:
+        # POST /webhook/bank
+        bank: { secret: '%env(BANK_WEBHOOK_SECRET)%' }

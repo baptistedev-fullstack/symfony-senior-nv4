@@ -258,6 +258,9 @@ use Symfony\Component\Config\Loader\ParamConfigurator as Param;
  *         unwrap_exceptions?: bool|Param, // Whether the application gets the exception of the failing handler instead of a HandlerFailedException when it dispatches a message. // Resolved at compile time // Default: false
  *     }>,
  * }
+ * @psalm-type RemoteEventConfig = bool|array{
+ *     enabled?: bool|Param, // Resolved at compile time // Default: true
+ * }
  * @psalm-type TypeInfoConfig = bool|array{
  *     enabled?: bool|Param, // Resolved at compile time // Default: true
  *     aliases?: array<scalar|Param|null>,
@@ -283,6 +286,142 @@ use Symfony\Component\Config\Loader\ParamConfigurator as Param;
  *     time_based_uuid_version?: 7|6|1|Param, // Default: 7
  *     time_based_uuid_node?: scalar|Param|null,
  *     uuid47_secret?: scalar|Param|null, // A high-entropy secret used by the "uuid47_transformer" service. Defaults to the "kernel.secret" parameter; the service is not registered when neither is defined. // Default: null
+ * }
+ * @psalm-type WebhookConfig = bool|array{
+ *     enabled?: bool|Param, // Resolved at compile time // Default: true
+ *     message_bus?: scalar|Param|null, // The message bus to use. // Resolved at compile time // Default: "messenger.default_bus"
+ *     http_client?: scalar|Param|null, // The HTTP client to use to send webhooks. // Resolved at compile time // Default: "http_client"
+ *     no_private_network?: bool|array{ // Refuse to send webhooks to URLs that resolve to a private network.
+ *         enabled?: bool|Param, // Resolved at compile time // Default: false
+ *         subnets?: Param|null|string|list<scalar|Param|null>,
+ *         allow_list?: Param|string|list<scalar|Param|null>,
+ *     },
+ *     event_header_name?: scalar|Param|null, // Default: "Webhook-Event"
+ *     id_header_name?: scalar|Param|null, // Default: "Webhook-Id"
+ *     timestamp_header_name?: scalar|Param|null, // Default: "Webhook-Timestamp"
+ *     signature_header_name?: scalar|Param|null, // Default: "Webhook-Signature"
+ *     signing_algorithm?: scalar|Param|null, // Default: "sha256"
+ *     signature_format?: "legacy"|"standard"|"transitional"|Param, // The signature scheme to emit and to require: "legacy" (default) for Symfony's historical "<algo>=<hex>" over the event name, the id and the body; "standard" for the Standard Webhooks "v1,<base64>" over the id, the timestamp and the body, which moves the event name from the "Webhook-Event" header to the payload's "type" key; "transitional" for both at once, during a migration. // Resolved at compile time // Default: "legacy"
+ *     timestamp_tolerance?: int|Param, // How far, in seconds, an incoming Standard Webhooks timestamp may be from the current time before the request is rejected as a replay. Set to 0 to accept any timestamp. Legacy signatures carry no timestamp and are never bounded. // Default: 300
+ *     routing?: array<array{ // Default: []
+ *         service?: scalar|Param|null, // The id of the request parser service for this type of webhook; defaults to the generic parser of the component, which checks the signature scheme set in "signature_format". // Resolved at compile time // Default: "webhook.request_parser"
+ *         secret?: scalar|Param|null, // The secret used to verify incoming request signatures. It must be set in production: with an empty value, depending on the parser, requests from any sender are accepted or every request is rejected. // Default: ""
+ *     }>,
+ * }
+ * @psalm-type HttpClientConfig = bool|array{
+ *     enabled?: bool|Param, // Resolved at compile time // Default: true
+ *     max_host_connections?: int|Param, // The maximum number of connections to a single host.
+ *     recorder?: bool|array{ // Record HTTP exchanges into HAR files and replay them in tests (see RecorderHttpClient).
+ *         enabled?: bool|Param|null, // Defaults to true when "framework.test" is enabled, to false otherwise. // Resolved at compile time // Default: null
+ *         redactor?: scalar|Param|null, // Service id of a RedactorInterface; when set, "redact" and "redact_except" are ignored. // Resolved at compile time // Default: null
+ *         redact?: list<scalar|Param|null>,
+ *         redact_except?: list<scalar|Param|null>,
+ *     },
+ *     default_options?: array{
+ *         vars?: array<mixed>,
+ *         headers?: array<mixed>,
+ *         max_redirects?: int|Param, // The maximum number of redirects to follow.
+ *         http_version?: scalar|Param|null, // The default HTTP version, typically 1.1 or 2.0, leave to null for the best version.
+ *         resolve?: array<scalar|Param|null>,
+ *         proxy?: scalar|Param|null, // The URL of the proxy to pass requests through or null for automatic detection.
+ *         no_proxy?: scalar|Param|null, // A comma separated list of hosts that do not require a proxy to be reached.
+ *         timeout?: float|Param, // The idle timeout, defaults to the "default_socket_timeout" ini parameter.
+ *         max_duration?: float|Param, // The maximum execution time for the request+response as a whole.
+ *         max_connect_duration?: float|Param, // The maximum duration allowed for DNS + TCP + TLS connection; a value lower than or equal to 0 means unlimited.
+ *         bindto?: scalar|Param|null, // A network interface name, IP address, a host name or a UNIX socket to bind to.
+ *         verify_peer?: bool|Param, // Indicates if the peer should be verified in a TLS context.
+ *         verify_host?: bool|Param, // Indicates if the host should exist as a certificate common name.
+ *         cafile?: scalar|Param|null, // A certificate authority file.
+ *         capath?: scalar|Param|null, // A directory that contains multiple certificate authority files.
+ *         local_cert?: scalar|Param|null, // A PEM formatted certificate file.
+ *         local_pk?: scalar|Param|null, // A private key file.
+ *         passphrase?: scalar|Param|null, // The passphrase used to encrypt the "local_pk" file.
+ *         ciphers?: scalar|Param|null, // A list of TLS ciphers separated by colons, commas or spaces (e.g. "RC3-SHA:TLS13-AES-128-GCM-SHA256"...).
+ *         peer_fingerprint?: array{ // Associative array: hashing algorithm => hash(es).
+ *             sha1?: mixed,
+ *             pin-sha256?: mixed,
+ *             md5?: mixed,
+ *         },
+ *         crypto_method?: scalar|Param|null, // The minimum version of TLS to accept; must be one of STREAM_CRYPTO_METHOD_TLSv*_CLIENT constants.
+ *         extra?: array<mixed>,
+ *         rate_limiter?: scalar|Param|null, // Rate limiter name to use for throttling requests. // Resolved at compile time // Default: null
+ *         caching?: bool|array{ // Caching configuration.
+ *             enabled?: bool|Param, // Resolved at compile time // Default: false
+ *             cache_pool?: string|Param, // The taggable cache pool to use for storing the responses. // Resolved at compile time // Default: "cache.http_client"
+ *             shared?: bool|Param, // Indicates whether the cache is shared (public) or private. // Default: true
+ *             max_ttl?: int|Param, // The maximum TTL (in seconds) allowed for cached responses. // Default: 86400
+ *         },
+ *         retry_failed?: bool|array{
+ *             enabled?: bool|Param, // Resolved at compile time // Default: false
+ *             base_uris?: Param|string|list<string|Param>,
+ *             retry_strategy?: scalar|Param|null, // service id to override the retry strategy. // Resolved at compile time // Default: null
+ *             http_codes?: Param|int|string|array<array{ // Default: []
+ *                 code?: int|Param,
+ *                 methods?: Param|string|list<string|Param>,
+ *             }>,
+ *             max_retries?: int|Param, // Default: 3
+ *             delay?: int|Param, // Time in ms to delay (or the initial value when multiplier is used). // Default: 1000
+ *             multiplier?: float|Param, // If greater than 1, delay will grow exponentially for each retry: delay * (multiple ^ retries). // Default: 2
+ *             max_delay?: int|Param, // Max time in ms that a retry should ever be delayed (0 = infinite). // Default: 0
+ *             jitter?: float|Param, // Randomness in percent (between 0 and 1) to apply to the delay. // Default: 0.1
+ *         },
+ *     },
+ *     mock_response_factory?: scalar|Param|null, // `true` to always return empty 200 responses, or the id of the service to use to generate mock responses - which should be either an invokable or an iterable. // Resolved at compile time
+ *     scoped_clients?: array<Param|string|array{ // Default: []
+ *         scope?: scalar|Param|null, // The regular expression that the request URL must match before adding the other options. When none is provided, the base URI is used instead. The regular expression should end with a "/", for example "https://api\.github\.com/", so that it doesn't match other hosts.
+ *         base_uri?: scalar|Param|null, // The URI to resolve relative URLs, following rules in RFC 3985, section 2.
+ *         auth_basic?: scalar|Param|null, // An HTTP Basic authentication "username:password".
+ *         auth_bearer?: scalar|Param|null, // A token enabling HTTP Bearer authorization.
+ *         auth_ntlm?: scalar|Param|null, // A "username:password" pair to use Microsoft NTLM authentication (requires the cURL extension).
+ *         query?: array<scalar|Param|null>,
+ *         mock_response_factory?: scalar|Param|null, // `true` to always return empty 200 responses, `false` to disable mocking, or the id of the service to use to generate mock responses (invokable or iterable). // Resolved at compile time
+ *         headers?: array<mixed>,
+ *         max_redirects?: int|Param, // The maximum number of redirects to follow.
+ *         http_version?: scalar|Param|null, // The default HTTP version, typically 1.1 or 2.0, leave to null for the best version.
+ *         resolve?: array<scalar|Param|null>,
+ *         proxy?: scalar|Param|null, // The URL of the proxy to pass requests through or null for automatic detection.
+ *         no_proxy?: scalar|Param|null, // A comma separated list of hosts that do not require a proxy to be reached.
+ *         timeout?: float|Param, // The idle timeout, defaults to the "default_socket_timeout" ini parameter.
+ *         max_duration?: float|Param, // The maximum execution time for the request+response as a whole.
+ *         max_connect_duration?: float|Param, // The maximum duration allowed for DNS + TCP + TLS connection; a value lower than or equal to 0 means unlimited.
+ *         bindto?: scalar|Param|null, // A network interface name, IP address, a host name or a UNIX socket to bind to.
+ *         verify_peer?: bool|Param, // Indicates if the peer should be verified in a TLS context.
+ *         verify_host?: bool|Param, // Indicates if the host should exist as a certificate common name.
+ *         cafile?: scalar|Param|null, // A certificate authority file.
+ *         capath?: scalar|Param|null, // A directory that contains multiple certificate authority files.
+ *         local_cert?: scalar|Param|null, // A PEM formatted certificate file.
+ *         local_pk?: scalar|Param|null, // A private key file.
+ *         passphrase?: scalar|Param|null, // The passphrase used to encrypt the "local_pk" file.
+ *         ciphers?: scalar|Param|null, // A list of TLS ciphers separated by colons, commas or spaces (e.g. "RC3-SHA:TLS13-AES-128-GCM-SHA256"...).
+ *         peer_fingerprint?: array{ // Associative array: hashing algorithm => hash(es).
+ *             sha1?: mixed,
+ *             pin-sha256?: mixed,
+ *             md5?: mixed,
+ *         },
+ *         crypto_method?: scalar|Param|null, // The minimum version of TLS to accept; must be one of STREAM_CRYPTO_METHOD_TLSv*_CLIENT constants.
+ *         extra?: array<mixed>,
+ *         rate_limiter?: scalar|Param|null, // Rate limiter name to use for throttling requests. // Resolved at compile time // Default: null
+ *         caching?: bool|array{ // Caching configuration.
+ *             enabled?: bool|Param, // Resolved at compile time // Default: false
+ *             cache_pool?: string|Param, // The taggable cache pool to use for storing the responses. // Resolved at compile time // Default: "cache.http_client"
+ *             shared?: bool|Param, // Indicates whether the cache is shared (public) or private. // Default: true
+ *             max_ttl?: int|Param, // The maximum TTL (in seconds) allowed for cached responses. // Default: 86400
+ *         },
+ *         retry_failed?: bool|array{
+ *             enabled?: bool|Param, // Resolved at compile time // Default: false
+ *             base_uris?: Param|string|list<string|Param>,
+ *             retry_strategy?: scalar|Param|null, // service id to override the retry strategy. // Resolved at compile time // Default: null
+ *             http_codes?: Param|int|string|array<array{ // Default: []
+ *                 code?: int|Param,
+ *                 methods?: Param|string|list<string|Param>,
+ *             }>,
+ *             max_retries?: int|Param, // Default: 3
+ *             delay?: int|Param, // Time in ms to delay (or the initial value when multiplier is used). // Default: 1000
+ *             multiplier?: float|Param, // If greater than 1, delay will grow exponentially for each retry: delay * (multiple ^ retries). // Default: 2
+ *             max_delay?: int|Param, // Max time in ms that a retry should ever be delayed (0 = infinite). // Default: 0
+ *             jitter?: float|Param, // Randomness in percent (between 0 and 1) to apply to the delay. // Default: 0.1
+ *         },
+ *     }>,
  * }
  * @psalm-type FrameworkConfig = array{
  *     secret?: scalar|Param|null, // A secret that must not change. The options that sign data default to it and take a list of secrets to rotate theirs.
@@ -372,14 +511,14 @@ use Symfony\Component\Config\Loader\ParamConfigurator as Param;
  *     semaphore?: mixed,
  *     messenger?: MessengerConfig,
  *     scheduler?: mixed,
- *     http_client?: mixed,
+ *     http_client?: HttpClientConfig,
  *     mailer?: mixed,
  *     notifier?: mixed,
  *     rate_limiter?: mixed,
  *     uid?: UidConfig,
  *     html_sanitizer?: mixed,
- *     webhook?: mixed,
- *     remote_event?: mixed,
+ *     webhook?: WebhookConfig,
+ *     remote_event?: RemoteEventConfig,
  *     json_streamer?: mixed,
  *     session?: bool|array{ // Session configuration
  *         enabled?: bool|Param, // Resolved at compile time // Default: false
@@ -984,10 +1123,13 @@ use Symfony\Component\Config\Loader\ParamConfigurator as Param;
  *     cache?: CacheConfig,
  *     serializer?: SerializerConfig,
  *     messenger?: MessengerConfig,
+ *     remote_event?: RemoteEventConfig,
  *     type_info?: TypeInfoConfig,
  *     property_access?: PropertyAccessConfig,
  *     property_info?: PropertyInfoConfig,
  *     uid?: UidConfig,
+ *     webhook?: WebhookConfig,
+ *     http_client?: HttpClientConfig,
  *     framework?: FrameworkConfig,
  *     monolog?: MonologConfig,
  *     doctrine?: DoctrineConfig,
@@ -1000,10 +1142,13 @@ use Symfony\Component\Config\Loader\ParamConfigurator as Param;
  *         cache?: CacheConfig,
  *         serializer?: SerializerConfig,
  *         messenger?: MessengerConfig,
+ *         remote_event?: RemoteEventConfig,
  *         type_info?: TypeInfoConfig,
  *         property_access?: PropertyAccessConfig,
  *         property_info?: PropertyInfoConfig,
  *         uid?: UidConfig,
+ *         webhook?: WebhookConfig,
+ *         http_client?: HttpClientConfig,
  *         framework?: FrameworkConfig,
  *         monolog?: MonologConfig,
  *         doctrine?: DoctrineConfig,
@@ -1017,10 +1162,13 @@ use Symfony\Component\Config\Loader\ParamConfigurator as Param;
  *         cache?: CacheConfig,
  *         serializer?: SerializerConfig,
  *         messenger?: MessengerConfig,
+ *         remote_event?: RemoteEventConfig,
  *         type_info?: TypeInfoConfig,
  *         property_access?: PropertyAccessConfig,
  *         property_info?: PropertyInfoConfig,
  *         uid?: UidConfig,
+ *         webhook?: WebhookConfig,
+ *         http_client?: HttpClientConfig,
  *         framework?: FrameworkConfig,
  *         monolog?: MonologConfig,
  *         doctrine?: DoctrineConfig,
@@ -1034,10 +1182,13 @@ use Symfony\Component\Config\Loader\ParamConfigurator as Param;
  *         cache?: CacheConfig,
  *         serializer?: SerializerConfig,
  *         messenger?: MessengerConfig,
+ *         remote_event?: RemoteEventConfig,
  *         type_info?: TypeInfoConfig,
  *         property_access?: PropertyAccessConfig,
  *         property_info?: PropertyInfoConfig,
  *         uid?: UidConfig,
+ *         webhook?: WebhookConfig,
+ *         http_client?: HttpClientConfig,
  *         framework?: FrameworkConfig,
  *         monolog?: MonologConfig,
  *         doctrine?: DoctrineConfig,

@@ -15,8 +15,17 @@
         <ini name="error_reporting" value="-1" />
         <server name="APP_ENV" value="test" force="true" />
         <server name="SHELL_VERBOSITY" value="-1" />
-        <!-- Compose donne le délai choisi au conteneur : les tests ont le leur. -->
+        <!-- Compose donne ces variables au conteneur : les tests ont les leurs. -->
+        <env name="PAYMENT_DELAY" value="PT15M" force="true" />
         <server name="PAYMENT_DELAY" value="PT15M" force="true" />
+        <env name="BANK_INTERNAL_URL" value="http://bank:8080" force="true" />
+        <server name="BANK_INTERNAL_URL" value="http://bank:8080" force="true" />
+        <env name="BANK_PUBLIC_URL" value="http://127.0.0.1:8085" force="true" />
+        <server name="BANK_PUBLIC_URL" value="http://127.0.0.1:8085" force="true" />
+        <env name="BANK_API_TOKEN" value="jeton-des-essais" force="true" />
+        <server name="BANK_API_TOKEN" value="jeton-des-essais" force="true" />
+        <env name="BANK_WEBHOOK_SECRET" value="whsec_c2VjcmV0LWRlcy1lc3NhaXMtc2VjcmV0LWRlcy1lc3NhaXM=" force="true" />
+        <server name="BANK_WEBHOOK_SECRET" value="whsec_c2VjcmV0LWRlcy1lc3NhaXMtc2VjcmV0LWRlcy1lc3NhaXM=" force="true" />
     </php>
 
     <testsuites>

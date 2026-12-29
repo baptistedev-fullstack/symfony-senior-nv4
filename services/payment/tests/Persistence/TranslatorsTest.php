@@ -34,7 +34,8 @@ final class TranslatorsTest extends TestCase
         // Aucun traducteur ni aucune entité du projet n'est oublié par ce test.
         $classes = array_keys(SourceClasses::under('Infrastructure/Persistence'));
         self::assertEqualsCanonicalizing(array_values((array) preg_grep('/Translator$/', $classes)), $translators);
-        self::assertEqualsCanonicalizing(array_values((array) preg_grep('/Record$/', $classes)), array_keys($records));
+        // WebhookRecord n'est pas du métier : il ne se traduit pas.
+        self::assertEqualsCanonicalizing(array_values((array) preg_grep('/(?<!Webhook)Record$/', $classes)), array_keys($records));
     }
 
     /** @return iterable<array{object, object, object}> un traducteur et deux entités dont aucune valeur n'est commune */

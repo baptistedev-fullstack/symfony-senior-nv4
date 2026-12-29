@@ -47,10 +47,9 @@ final class Payment
         if (null !== $bankId && ($isWaiting || PaymentStatus::Asked === $status)) {
             throw new CorruptedPayment('La banque n\'a pas encore répondu.');
         }
-        // Refusé ou abandonné, un paiement peut l'être avant que la réponse de la banque soit enregistrée.
-        $needsTheBank = \in_array($status, [PaymentStatus::Open, PaymentStatus::Paid], true) || FailureReason::Expired === $reason || RefundStatus::None !== $refund;
-        if ($needsTheBank && null === $bankId) {
-            throw new CorruptedPayment('Un paiement ouvert, payé, expiré ou remboursé est connu de la banque.');
+        $mayBeUnknown = $isWaiting || PaymentStatus::Asked === $status || (FailureReason::Unreachable === $reason && RefundStatus::None === $refund);
+        if (!$mayBeUnknown && null === $bankId) {
+            throw new CorruptedPayment('Un paiement ouvert, payé, refusé, expiré ou remboursé est connu de la banque.');
         }
         if (RefundStatus::None !== $refund && PaymentStatus::Paid !== $status && PaymentStatus::Failed !== $status) {
             throw new CorruptedPayment('Seul un paiement terminé se rembourse.');
@@ -141,12 +140,15 @@ final class Payment
     }
 
     /** La banque refuse : c'est définitif. */
-    public function decline(): void
+    public function decline(string $bankId): void
     {
         $this->request();
+        $this->refuseAnotherBankPayment($bankId);
         if (PaymentStatus::Paid === $this->status) {
             throw new ContradictoryAnswer('La banque refuse un paiement qu\'elle avait encaissé.');
         }
+
+        $this->bankId = $bankId;
         if (!$this->isDecided()) {
             $this->fail(FailureReason::Declined);
         }

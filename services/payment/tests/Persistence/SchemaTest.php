@@ -12,7 +12,7 @@ use Symfony\Component\Console\Tester\ApplicationTester;
  */
 final class SchemaTest extends KernelTestCase
 {
-    private const TABLES = ['messenger_inbox', 'messenger_messages', 'payment'];
+    private const TABLES = ['messenger_inbox', 'messenger_messages', 'payment', 'webhook_event'];
 
     private Connection $connection;
 

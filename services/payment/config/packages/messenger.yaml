@@ -14,6 +14,7 @@ messenger:
     # de RabbitMQ avant de l'écrire dans « failed », donc le perdrait si la base est coupée.
     reject_redelivered_messages: false
 
+    default_bus: event.bus
     buses:
         event.bus:
             middleware:
@@ -21,6 +22,10 @@ messenger:
                 - App\Infrastructure\Messaging\RoutingKeyMiddleware
                 # Tout ce que fait un handler est gardé ensemble, ou pas du tout : inbox, paiement et messages à envoyer.
                 - doctrine_transaction
+
+        # Les travaux internes. Sans transaction commune : elle resterait ouverte pendant l'appel à la banque. Chaque cas
+        # d'usage ouvre la sienne, et tous supportent d'être rejoués.
+        job.bus: ~
 
     transports:
         # Ce que le service publie attend ici, dans sa base : la réponse part si, et seulement si, le paiement a changé.
@@ -74,10 +79,28 @@ messenger:
                         # « messenger:stats », le contrôle de santé, demande la file sans la créer : ce serait refusé.
                         flags: !php/const AMQP_PASSIVE
 
-        # Les travaux à demander à la banque. Ils restent dans ce service, dans sa base : ni RabbitMQ ni outbox entre eux et
-        # le changement du paiement, enregistré dans la même transaction.
-        bank_requests: 'doctrine://default?queue_name=bank_requests&auto_setup=0'
-        bank_refunds: 'doctrine://default?queue_name=bank_refunds&auto_setup=0'
+        # Les travaux internes, dans l'ordre où « payment-jobs » les sert. Ils restent dans ce service, dans sa base : ni
+        # RabbitMQ ni outbox entre eux et le changement du paiement, enregistré dans la même transaction.
+        #
+        # redeliver_timeout : le travail d'un worker tué est repris après 60 s. Le plus lent dure 5 s, le délai de l'appel
+        # à la banque, plus l'enregistrement : un travail encore en cours n'est donc jamais donné à un autre worker.
+        # cooldown_strategy sans attente : base coupée, le worker patiente au lieu de s'arrêter, mais une banque
+        # injoignable pour une commande ne retarde pas les suivantes.
+        jobs:
+            dsn: 'doctrine://default?queue_name=jobs&auto_setup=0&redeliver_timeout=60&get_notify_timeout=1000'
+            # Après 1, 2, 4, 8 et 16 s, puis « failed » : la banque se contredit, ou son webhook est illisible.
+            retry_strategy: { max_retries: 5, delay: 1000, multiplier: 2 }
+            cooldown_strategy: { delay: 0 }
+        bank_requests:
+            dsn: 'doctrine://default?queue_name=bank_requests&auto_setup=0&redeliver_timeout=60&get_notify_timeout=1000'
+            # Après 2, 4, 8, 16, 32 et 60 s, soit deux minutes, puis l'abandon du paiement (AbandonPayment).
+            retry_strategy: { max_retries: 6, delay: 2000, multiplier: 2, max_delay: 60000 }
+            cooldown_strategy: { delay: 0 }
+        bank_refunds:
+            dsn: 'doctrine://default?queue_name=bank_refunds&auto_setup=0&redeliver_timeout=60&get_notify_timeout=1000'
+            # De 2 s à 10 min, pendant 57 minutes, puis « failed » : l'argent est dû, quelqu'un doit regarder.
+            retry_strategy: { max_retries: 13, delay: 2000, multiplier: 2, max_delay: 600000 }
+            cooldown_strategy: { delay: 0 }
 
         failed:
             dsn: 'doctrine://default?queue_name=failed&auto_setup=0'
@@ -89,6 +112,9 @@ messenger:
         App\Infrastructure\Messaging\Published\Event: events
         App\Infrastructure\Jobs\AskBank: bank_requests
         App\Infrastructure\Jobs\RefundPayment: bank_refunds
+        App\Infrastructure\Jobs\AbandonPayment: jobs
+        App\Infrastructure\Jobs\CheckDeadline: jobs
+        App\Infrastructure\Jobs\RecordBankAnswer: jobs
 
 when@test:
     messenger:

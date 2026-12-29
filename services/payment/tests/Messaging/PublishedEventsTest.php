@@ -10,7 +10,9 @@ use App\Domain\Event\PaymentWasRefunded;
 use App\Domain\Event\PaymentWasRequested;
 use App\Domain\Event\RefundIsDue;
 use App\Domain\FailureReason;
+use App\Infrastructure\Jobs\AbandonPayment;
 use App\Infrastructure\Jobs\AskBank;
+use App\Infrastructure\Jobs\CheckDeadline;
 use App\Infrastructure\Jobs\RefundPayment;
 use App\Tests\Support\SourceClasses;
 use Doctrine\DBAL\Connection;
@@ -86,6 +88,7 @@ final class PublishedEventsTest extends KernelTestCase
 
         self::assertEquals([new AskBank(self::ORDER, 7600, new \DateTimeImmutable('2026-12-28 14:32:00 UTC'))], $this->messagesIn('bank_requests'));
         self::assertEquals([new RefundPayment(self::ORDER, 'banque-1', 7600)], $this->messagesIn('bank_refunds'));
+        self::assertEquals([new CheckDeadline(self::ORDER)], $this->messagesIn('jobs'));
         self::assertSame([], self::getQueuedMessages('events'));
     }
 
@@ -131,8 +134,10 @@ final class PublishedEventsTest extends KernelTestCase
 
         $stored = self::getContainer()->get(Connection::class)->fetchFirstColumn('SELECT body || headers FROM messenger_messages');
 
-        self::assertCount(6, $stored);
-        self::assertStringNotContainsString('App\\', stripslashes(implode("\n", $stored)));
+        self::assertCount(7, $stored);
+        // Seule exception : Symfony écrit le nom de cette classe dans le tampon d'échec de AskBank.
+        preg_match_all('/App\\\\[\w\\\\]+/', implode("\n", $stored), $classes);
+        self::assertSame([AbandonPayment::class], array_map(static fn (string $name): string => rtrim((string) preg_replace('/\\\\+/', '\\', $name), '\\'), $classes[0]));
     }
 
     public function testAnUnknownEventIsNeverLostInSilence(): void

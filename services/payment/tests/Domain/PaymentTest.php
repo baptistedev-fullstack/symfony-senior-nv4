@@ -192,13 +192,18 @@ final class PaymentTest extends TestCase
         self::assertEquals([new PaymentSucceeded(self::ORDER, 1600)], $payment->pullEvents());
     }
 
-    /** La banque a refusé avant que sa réponse soit enregistrée : son identifiant, connu ensuite, est gardé. */
-    #[TestWith(['decline'])]
-    #[TestWith(['abandon'])]
-    public function testTheBankIdentifierIsNotedAfterAFailure(string $failure): void
+    /** Un refus peut arriver avant la réponse à notre demande : il dit lui-même de quel paiement il parle. */
+    public function testARefusalNotesTheBankIdentifier(): void
+    {
+        self::assertSame(self::BANK, self::after('learnAmount', 'learnReservation', 'decline')->bankId());
+        self::assertSame(self::BANK, self::after('learnAmount', 'learnReservation', 'abandon', 'decline')->bankId());
+    }
+
+    /** La banque a répondu après l'abandon : son identifiant est gardé, pour un éventuel remboursement. */
+    public function testTheBankIdentifierIsNotedAfterAnAbandon(): void
     {
         $payment = self::paymentIn(PaymentStatus::Asked);
-        self::act($payment, $failure);
+        self::act($payment, 'abandon');
         self::assertNull($payment->bankId());
         $payment->pullEvents();
 
@@ -346,17 +351,24 @@ final class PaymentTest extends TestCase
     /** Une commande n'a qu'un paiement à la banque : un autre identifiant ferait rembourser le mauvais. */
     #[TestWith([PaymentStatus::Open, 'open'])]
     #[TestWith([PaymentStatus::Open, 'receive'])]
+    #[TestWith([PaymentStatus::Open, 'decline'])]
     #[TestWith([PaymentStatus::Paid, 'open'])]
     #[TestWith([PaymentStatus::Paid, 'receive'])]
+    #[TestWith([PaymentStatus::Paid, 'decline'])]
     #[TestWith([PaymentStatus::Failed, 'open'])]
     #[TestWith([PaymentStatus::Failed, 'receive'])]
+    #[TestWith([PaymentStatus::Failed, 'decline'])]
     public function testAnotherBankPaymentIsAnAnomaly(PaymentStatus $status, string $action): void
     {
         $payment = self::paymentIn($status);
         $before = self::snapshot($payment);
 
         try {
-            'open' === $action ? $payment->open('banque-2', self::URL) : $payment->receive('banque-2', 1600, self::limit());
+            match ($action) {
+                'open' => $payment->open('banque-2', self::URL),
+                'receive' => $payment->receive('banque-2', 1600, self::limit()),
+                default => $payment->decline('banque-2'),
+            };
             self::fail('Autre paiement accepté.');
         } catch (ContradictoryAnswer) {
             self::assertEquals($before, self::snapshot($payment));
@@ -448,10 +460,11 @@ final class PaymentTest extends TestCase
         yield 'payé sans paiement' => [['status' => PaymentStatus::Paid]];
         yield 'payé avec une raison' => [['status' => PaymentStatus::Paid, 'reason' => FailureReason::Expired] + $bank];
         yield 'échoué sans raison' => [['status' => PaymentStatus::Failed] + $bank];
-        yield 'échoué sans date limite' => [['deadline' => null] + $failed];
+        yield 'échoué sans date limite' => [['deadline' => null] + $failed + $bank];
+        yield 'refusé sans paiement' => [$failed];
         yield 'délai dépassé sans paiement' => [['status' => PaymentStatus::Failed, 'reason' => FailureReason::Expired]];
-        yield 'remboursement dû sans paiement' => [$failed + ['refund' => RefundStatus::Due]];
-        yield 'remboursement fait sans paiement' => [$failed + ['refund' => RefundStatus::Done]];
+        yield 'remboursement dû sans paiement' => [['reason' => FailureReason::Unreachable, 'refund' => RefundStatus::Due] + $failed];
+        yield 'remboursement fait sans paiement' => [['reason' => FailureReason::Unreachable, 'refund' => RefundStatus::Done] + $failed];
     }
 
     /** @param array<string, mixed> $changes */
@@ -495,7 +508,7 @@ final class PaymentTest extends TestCase
             'open' => $payment->open(self::BANK, self::URL),
             'receive' => $payment->receive(self::BANK, 1600, self::limit()),
             'receiveLate' => $payment->receive(self::BANK, 1600, self::limit()->modify('+1 second')),
-            'decline' => $payment->decline(),
+            'decline' => $payment->decline(self::BANK),
             'expireInTime' => $payment->expire(self::limit()),
             'expire' => $payment->expire(self::limit()->modify('+1 second')),
             'abandon' => $payment->abandon(),

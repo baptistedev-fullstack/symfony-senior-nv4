@@ -13,7 +13,7 @@ final readonly class Worker
 
     /**
      * @param string $name   celui de sa connexion, tel que PostgreSQL le montre
-     * @param string $action « amount », « reservation », « received » ou « expired »
+     * @param string $action « amount », « reservation », « received », « expired » ou « webhook »
      */
     public function __construct(public string $name, string $action, string $orderId)
     {

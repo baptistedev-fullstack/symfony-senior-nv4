@@ -45,8 +45,8 @@ abstract class RaceTestCase extends KernelTestCase
     protected function race(string $orderId, string ...$actions): void
     {
         $this->workers = [];
-        foreach ($actions as $action) {
-            $this->workers[] = $worker = new Worker('course-'.getmypid().'-'.$action, $action, $orderId);
+        foreach ($actions as $rank => $action) {
+            $this->workers[] = $worker = new Worker('course-'.getmypid().'-'.$rank.'-'.$action, $action, $orderId);
             $this->waitUntilBlocked($worker);
         }
         $this->openTheLock();
@@ -82,8 +82,8 @@ abstract class RaceTestCase extends KernelTestCase
         self::fail('Le processus n’a pas attendu : la course n’a pas eu lieu. '.$worker->said());
     }
 
-    private function removeEverything(): void
+    protected function removeEverything(): void
     {
-        $this->connection->executeStatement('TRUNCATE payment, messenger_messages, messenger_inbox');
+        $this->connection->executeStatement('TRUNCATE payment, messenger_messages, messenger_inbox, webhook_event');
     }
 }

@@ -47,7 +47,7 @@ final class RandomPaymentTest extends TestCase
                         'learnReservation' => $payment->learnReservation($limit),
                         'open' => $payment->open('banque-1', 'http://banque/1'),
                         'receive' => $payment->receive('banque-1', $cents, $now),
-                        'decline' => $payment->decline(),
+                        'decline' => $payment->decline('banque-1'),
                         'expire' => $payment->expire($now),
                         'abandon' => $payment->abandon(),
                         'cancel' => $payment->cancel(),

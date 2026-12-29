@@ -27,6 +27,10 @@ when@test:
                 type: stream
                 path: "%kernel.logs_dir%/%kernel.environment%.log"
                 level: debug
+            # Tout ce qui part au journal, que les tests relisent.
+            recorder:
+                type: service
+                id: Monolog\Handler\TestHandler
             # Ce que dit un worker lancé avec -vv : les tests de course y lisent ses échecs.
             console:
                 type: console

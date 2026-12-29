@@ -17,6 +17,14 @@ x-db-passwords: &db-passwords
   NOTIFICATION_DB_PASSWORD: "${NOTIFICATION_DB_PASSWORD:-notification-db-dev}"
   ESSAIS_DB_PASSWORD: "${ESSAIS_DB_PASSWORD:-essais-db-dev}"
 
+# Partagés par la banque et le Paiement. Visibles comme tels : ils ne servent que sur cette machine.
+x-bank: &bank-shared
+  BANK_API_TOKEN: "${BANK_API_TOKEN:-bank-api-token-dev}"
+  BANK_WEBHOOK_SECRET: "${BANK_WEBHOOK_SECRET:-whsec_c2VjcmV0LXdlYmhvb2stZGUtZGV2ZWxvcHBlbWVudA==}"
+  # L'adresse de la banque vue du navigateur, qui est dans les liens de paiement, et celle vue des conteneurs.
+  BANK_PUBLIC_URL: "${BANK_PUBLIC_URL:-http://127.0.0.1:${BANK_PORT:-8085}}"
+  BANK_INTERNAL_URL: "http://bank:8080"
+
 x-dev: &dev
   build:
     context: .
@@ -184,11 +192,12 @@ services:
       test: ["CMD", "php", "bin/console", "messenger:stats", "incoming"]
     depends_on: *orders-needs
 
-  # Pas encore de page ni de webhook : lancé à la demande, comme Stock.
+  # Reçoit les webhooks de la banque, par le réseau interne : aucun port publié. Il n'attend pas RabbitMQ : un webhook
+  # ne demande que la base.
   payment:
     <<: *dev
-    profiles: [tools]
     environment: &payment-env
+      <<: *bank-shared
       DATABASE_URL: "postgresql://payment:${PAYMENT_DB_PASSWORD:-payment-db-dev}@postgres:5432/payment?serverVersion=16&charset=utf8"
       MESSENGER_AMQP_DSN: "amqp://payment:${PAYMENT_AMQP_PASSWORD:-payment-amqp-dev}@rabbitmq:5672/%2f"
       # Le temps donné au client pour payer, en durée ISO 8601.
@@ -196,6 +205,16 @@ services:
     volumes:
       - ./services/payment:/app
       - ./contracts:/contracts:ro
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "--silent", "--max-time", "4", "--output", "/dev/null", "http://127.0.0.1:8080/sante/vivant"]
+      interval: 30s
+      timeout: 5s
+      start_period: 20s
+      start_interval: 1s
+      retries: 3
+    depends_on:
+      payment-migrate: { condition: service_completed_successfully }
 
   # Contrôle les réglages, puis prépare la base. Tout le service attend sa réussite.
   payment-migrate:
@@ -231,17 +250,28 @@ services:
       test: ["CMD", "php", "bin/console", "messenger:stats", "incoming"]
     depends_on: *payment-needs
 
+  # Les travaux internes : reporter les webhooks, contrôler les dates limites, appeler la banque. Dans cet ordre : un appel
+  # à la banque peut durer cinq secondes, et le reste ne doit pas attendre derrière tous les autres.
+  # Il n'attend ni RabbitMQ ni la banque.
+  payment-jobs:
+    <<: *dev
+    command: ["php", "bin/console", "messenger:consume", "jobs", "bank_requests", "bank_refunds", "--time-limit=3600", "--memory-limit=96M"]
+    environment: *payment-env
+    volumes: *payment-code
+    restart: unless-stopped
+    stop_grace_period: 30s
+    healthcheck:
+      <<: *worker-health
+      test: ["CMD", "php", "bin/console", "messenger:stats", "jobs", "bank_requests", "bank_refunds"]
+    depends_on:
+      payment-migrate: { condition: service_completed_successfully }
+
   # La banque simulée, un outil d'essai hors des services : http://127.0.0.1:8085. Aucun argent réel.
   # Elle n'attend ni RabbitMQ, ni PostgreSQL, ni Paiement : ses webhooks patientent tant qu'il ne répond pas.
   bank:
     <<: *dev
     environment: &bank-env
-      # Visibles comme tels : ils ne servent que sur cette machine.
-      BANK_API_TOKEN: "${BANK_API_TOKEN:-bank-api-token-dev}"
-      BANK_WEBHOOK_SECRET: "${BANK_WEBHOOK_SECRET:-whsec_c2VjcmV0LXdlYmhvb2stZGUtZGV2ZWxvcHBlbWVudA==}"
-      # L'adresse de la banque vue du navigateur, qui est dans les liens de paiement, et celle vue des conteneurs.
-      BANK_PUBLIC_URL: "${BANK_PUBLIC_URL:-http://127.0.0.1:${BANK_PORT:-8085}}"
-      BANK_INTERNAL_URL: "http://bank:8080"
+      <<: *bank-shared
       # La boutique telle que le navigateur la voit, la même que pour Commande : la banque ne renvoie que là.
       SHOP_PUBLIC_URL: "${SHOP_PUBLIC_URL:-http://127.0.0.1:${ORDERS_PORT:-8084}}"
       PAYMENT_WEBHOOK_URL: "${PAYMENT_WEBHOOK_URL:-http://payment:8080/webhook/bank}"

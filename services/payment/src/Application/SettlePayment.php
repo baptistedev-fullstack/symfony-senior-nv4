@@ -29,9 +29,9 @@ final readonly class SettlePayment
         $this->update($orderId, static fn (Payment $payment) => $payment->receive($bankId, $cents, $paidAt));
     }
 
-    public function declined(string $orderId): void
+    public function declined(string $orderId, string $bankId): void
     {
-        $this->update($orderId, static fn (Payment $payment) => $payment->decline());
+        $this->update($orderId, static fn (Payment $payment) => $payment->decline($bankId));
     }
 
     /** Le délai est peut-être dépassé : c'est l'heure lue sous verrou qui le dit. */
