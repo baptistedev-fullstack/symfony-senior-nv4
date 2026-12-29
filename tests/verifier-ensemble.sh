@@ -15,6 +15,9 @@ memoire() { docker stats --no-stream --format '{{.Name}} {{.MemUsage}}' $(compos
 memoire
 
 etape 'Avec les traces'
+# Les traces recréent les conteneurs, et leurs journaux partiraient avec eux : ils sont gardés d'abord.
+docker compose --profile '*' logs --no-color >"$temporaire/sans-traces" 2>&1 || echec 'les journaux des conteneurs ne se lisent pas.'
+derniere_sans_traces="$(sql orders 'SELECT id FROM orders ORDER BY placed_at DESC LIMIT 1')"
 export OTEL_SDK_DISABLED=false
 compose --profile traces up -d --wait
 essais vendor/bin/phpunit --group traces
@@ -63,7 +66,9 @@ attendu 2 "$temporaire/absent" 'un journal absent'
 # Un journal à la fois : vide, il se cacherait derrière les autres.
 docker compose --profile '*' logs --no-color >"$temporaire/conteneurs" 2>&1 || echec 'les journaux des conteneurs ne se lisent pas.'
 id="$(parcours identifiant "$reference")"
-for journal in "$temporaire/conteneurs" services/{orders,stock,payment,notification}/var/log/dev.log; do
+for journal in "$temporaire/sans-traces" "$temporaire/conteneurs" services/{orders,stock,payment,notification}/var/log/dev.log tools/fake-bank/var/log/dev.log; do
+    cherchee="$id"
+    [ "$journal" != "$temporaire/sans-traces" ] || cherchee="$derniere_sans_traces"
     code=0
     sans_fuite "$prives" "$journal" || code=$?
     case "$code" in
@@ -72,7 +77,7 @@ for journal in "$temporaire/conteneurs" services/{orders,stock,payment,notificat
         *) echec "rien n'a été cherché dans $journal." ;;
     esac
     # L'identifiant interne de la dernière commande y est : ce journal est bien celui de ces essais.
-    suivi="$(LC_ALL=C grep -acF "$id" "$journal")" || echec "$journal ne parle pas de la dernière commande."
+    suivi="$(LC_ALL=C grep -acF "$cherchee" "$journal")" || echec "$journal ne parle pas de la dernière commande."
     echo "$journal : $(wc -l <"$journal") lignes, dont $suivi de la dernière commande, aucune fuite."
 done
 echo "$(wc -l <"$prives") emails et références cherchés."
