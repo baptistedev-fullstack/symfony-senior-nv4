@@ -50,6 +50,9 @@ for image in "${images[@]}"; do
     examine="$(trivy convert --quiet --format template \
         --template '{{range .}}{{.Class}} : {{len .Packages}} paquets, {{len .Vulnerabilities}} failles, {{.Target}}{{"\n"}}{{end}}' /scan/rapport.json)"
     grep -qE '^os-pkgs : [1-9]' <<< "$examine" || echec "aucun paquet du système trouvé dans « $image » : rien n’a été examiné" "$examine"
+    # Les paquets de Composer à part : le binaire de FrankenPHP donne à lui seul des « lang-pkgs ».
+    grep -qE '^lang-pkgs : [1-9][0-9]* paquets, .*vendor/composer/installed\.json$' <<< "$examine" \
+        || echec "aucun paquet de Composer trouvé dans « $image » : l’application n’a pas été examinée" "$examine"
     echo "$examine"
 
     if [ "$code" -ne 0 ]; then

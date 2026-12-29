@@ -66,6 +66,8 @@ menage() {
         [ -z "${COMPOSE_ENV_FILES:-}" ] || echo "avec COMPOSE_FILE=$COMPOSE_FILE COMPOSE_ENV_FILES=$COMPOSE_ENV_FILES" >&2
         exit "$code"
     fi
+    # Le proxy d'essai de verifier-images.sh n'est pas de Compose, et retiendrait le réseau de la pile.
+    docker rm -f "$COMPOSE_PROJECT_NAME-proxy" >/dev/null 2>&1 || true
     # Seulement cette pile et ses volumes : le nom du projet est propre au script.
     local texte
     if ! texte="$(docker compose --profile '*' down --volumes --remove-orphans 2>&1)"; then

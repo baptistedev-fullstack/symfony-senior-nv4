@@ -390,6 +390,7 @@ services:
       PAYMENT_WEBHOOK_URL: "${PAYMENT_WEBHOOK_URL:-http://payment:8080/webhook/bank}"
       # SQLite, dans un volume partagé par le site et son worker. Il prend le propriétaire du dossier /data de l'image.
       DATABASE_URL: "sqlite:////data/bank.db"
+      SYMFONY_TRUSTED_PROXIES:
     tmpfs: &bank-tmpfs
       - /tmp:mode=1777,size=64m
       - /config:uid=10001,gid=10001,size=16m

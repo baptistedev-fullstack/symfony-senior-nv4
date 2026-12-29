@@ -63,6 +63,22 @@ function presence(string $value): ?string
     return '' === $value ? 'est absente ou vide.' : null;
 }
 
+/** Seuls les sites sont concernés : ils comparent l'en-tête Origin des formulaires à leur propre adresse. */
+function proxyProblem(string $list, string $publicAddress): ?string
+{
+    $advice = 'Donnez l’adresse ou le sous-réseau exact du proxy, par exemple « 172.18.0.2 » ou « private_ranges ».';
+    $proxies = array_filter(array_map(trim(...), explode(',', $list)));
+    if ([] !== preg_grep('~/\s*0+\z~', $proxies)) {
+        return 'contient un sous-réseau « /0 » : n’importe qui pourrait se faire passer pour le proxy. '.$advice;
+    }
+
+    // L'image ne parle que HTTP : un site en https est derrière un proxy. Non déclaré, Symfony se croirait en http et
+    // refuserait tous les formulaires.
+    return [] === $proxies && 0 === stripos($publicAddress, 'https://')
+        ? 'est vide alors que DEFAULT_URI est en https : un proxy est devant le conteneur. '.$advice
+        : null;
+}
+
 $read = static fn (string $name): string => (string) getenv($name);
 $problems = [];
 
@@ -95,12 +111,16 @@ if ('secrets' === ($argv[1] ?? '')) {
     // Les adresses sans lesquelles l'application démarrerait, pour échouer à la première demande.
     $addresses = match ($application) {
         'orders' => ['DEFAULT_URI', 'BANK_PUBLIC_URL'],
+        'payment' => ['BANK_INTERNAL_URL', 'BANK_PUBLIC_URL'],
         'notification' => ['MAILER_DSN', 'SHOP_PUBLIC_URL'],
-        'fake-bank' => ['DEFAULT_URI'],
+        'fake-bank' => ['DEFAULT_URI', 'BANK_PUBLIC_URL', 'BANK_INTERNAL_URL', 'SHOP_PUBLIC_URL', 'PAYMENT_WEBHOOK_URL'],
         default => [],
     };
     foreach ($addresses as $name) {
         $problems[$name] = presence($read($name));
+    }
+    if ('orders' === $application || 'fake-bank' === $application) {
+        $problems['SYMFONY_TRUSTED_PROXIES'] = proxyProblem($read('SYMFONY_TRUSTED_PROXIES'), $read('DEFAULT_URI'));
     }
 }
 

@@ -116,8 +116,12 @@ done
 valeur='$ecretf0rt3st'
 refus 'APP_SECRET de .env.test' 'ORDERS_APP_SECRET : vaut une valeur écrite dans le dépôt' "$valeur" \
     env "ORDERS_APP_SECRET=$valeur" docker compose run --rm --no-deps -T secrets
-refus '« up » avec le mot de passe de développement de PostgreSQL' 'secrets' postgres-dev \
-    env POSTGRES_PASSWORD=postgres-dev docker compose up -d --wait
+if POSTGRES_PASSWORD=postgres-dev docker compose up -d --wait >/dev/null 2>&1; then
+    rate '« up » avec le mot de passe de développement de PostgreSQL : accepté.'
+fi
+# La cause exacte, dans le journal du contrôle : un « up » raté pour une autre raison ne prouverait rien.
+contient '« up » arrêté par le contrôle des secrets' 'POSTGRES_PASSWORD : vaut une valeur écrite dans le dépôt' \
+    "$(docker compose logs --no-color secrets 2>&1)"
 demarres="$(docker compose ps --status running --services)"
 sans 'PostgreSQL n’a pas démarré' postgres "$demarres"
 sans 'RabbitMQ n’a pas démarré' rabbitmq "$demarres"
@@ -128,7 +132,8 @@ etape 'Chaque image refuse aussi seule, sans Compose'
 bons=(-e APP_SECRET=0123456789abcdef0123456789abcdef -e 'DATABASE_URL=postgresql://app:unbonmotdepasse@base/app'
     -e 'MESSENGER_AMQP_DSN=amqp://app:unbonmotdepasse@rabbit/%2f' -e BANK_API_TOKEN=unbonjeton
     -e BANK_WEBHOOK_SECRET=whsec_MDEyMzQ1Njc4OTAxMjM0NTY3ODkwMTIz -e DEFAULT_URI=http://boutique.invalid
-    -e BANK_PUBLIC_URL=http://banque.invalid -e MAILER_DSN=smtp://mail.invalid -e SHOP_PUBLIC_URL=http://boutique.invalid)
+    -e BANK_PUBLIC_URL=http://banque.invalid -e MAILER_DSN=smtp://mail.invalid -e SHOP_PUBLIC_URL=http://boutique.invalid
+    -e BANK_INTERNAL_URL=http://bank:8080 -e PAYMENT_WEBHOOK_URL=http://payment:8080/webhook/bank)
 for application in $applications; do
     seule=(docker run --rm "${bons[@]}")
     commande=("$(image "$application")" php -r 'echo "démarré";')
@@ -137,6 +142,26 @@ for application in $applications; do
     secret="$(du_depot "$(echo "$application" | tr '[:lower:]' '[:upper:]')_APP_SECRET")"
     refus "$application avec l’APP_SECRET de son .env.dev" 'APP_SECRET : vaut une valeur écrite dans le dépôt' "$secret" \
         "${seule[@]}" -e "APP_SECRET=$secret" "${commande[@]}"
+    case "$application" in
+        orders | bank)
+            refus "$application en https sans proxy déclaré" 'SYMFONY_TRUSTED_PROXIES : est vide' '' \
+                "${seule[@]}" -e DEFAULT_URI=https://site.invalid "${commande[@]}"
+            refus "$application avec un proxy « /0 »" 'SYMFONY_TRUSTED_PROXIES : contient un sous-réseau « /0 »' '' \
+                "${seule[@]}" -e 'SYMFONY_TRUSTED_PROXIES=10.0.0.1, 0.0.0.0/0' "${commande[@]}"
+            verifier "$application en https avec son proxy" démarré "$("${seule[@]}" -e DEFAULT_URI=https://site.invalid \
+                -e SYMFONY_TRUSTED_PROXIES=10.0.0.1 "${commande[@]}" 2>&1)"
+            ;;
+    esac
+    case "$application" in
+        payment)
+            refus 'payment sans adresse de la banque' 'BANK_INTERNAL_URL : est absente' '' \
+                "${seule[@]}" -e BANK_INTERNAL_URL= "${commande[@]}"
+            ;;
+        bank)
+            refus 'bank sans adresse de la boutique' 'SHOP_PUBLIC_URL : est absente' '' \
+                "${seule[@]}" -e SHOP_PUBLIC_URL= "${commande[@]}"
+            ;;
+    esac
     case "$application" in
         payment | bank)
             refus "$application avec le jeton de développement" 'BANK_API_TOKEN : vaut' bank-api-token-dev \
@@ -163,7 +188,13 @@ verifier 'PostgreSQL : un rôle par service, aucun « essais »' 'notification o
     "$(sql postgres "SELECT string_agg(rolname, ' ' ORDER BY rolname) FROM pg_roles WHERE rolname !~ '^pg_'")"
 verifier 'PostgreSQL : aucune base de test' 'notification orders payment postgres stock template0 template1' \
     "$(sql postgres "SELECT string_agg(datname, ' ' ORDER BY datname) FROM pg_database")"
-environnements="$(docker inspect --format '{{range .Config.Env}}{{println .}}{{end}}' $(compose ps -aq))"
+tous_les_conteneurs() { # pose $conteneurs. Une liste vide ou courte ferait réussir les contrôles qui suivent.
+    conteneurs="$(compose ps -aq)" || echec 'les conteneurs ne se listent pas.'
+    [ "$(grep -c . <<<"$conteneurs")" -ge 15 ] || rate "moins de quinze conteneurs : « $conteneurs »"
+}
+tous_les_conteneurs
+environnements="$(docker inspect --format '{{range .Config.Env}}{{println .}}{{end}}' $conteneurs)" \
+    || echec 'les conteneurs ne se lisent pas.'
 contient 'les environnements se lisent' POSTGRES_PASSWORD= "$environnements"
 sans 'aucun conteneur ne reçoit ESSAIS_*' ESSAIS_ "$environnements"
 
@@ -335,8 +366,13 @@ for i in $(seq 1 40); do
     [ "$vus" = "prive-marque-$i" ] || melanges="$melanges $i:$vus"
 done
 verifier 'quarante refus en parallèle, chacun le sien' '' "$melanges"
-curl --silent --max-time 60 --parallel --parallel-max 50 --output "$temporaire/pages/#1" "$boutique/?[1-100]"
-verifier 'les formulaires suivants sont vides' '' "$(grep -l 'prive-marque' "$temporaire/pages"/[0-9]* || true)"
+# Dans un autre dossier : les pages de la première rafale ne doivent pas répondre à sa place.
+mkdir "$temporaire/suivantes"
+curl --silent --max-time 60 --parallel --parallel-max 50 --output "$temporaire/suivantes/#1" "$boutique/?[1-100]" \
+    || rate 'la seconde rafale a échoué.'
+verifier 'cent formulaires suivants reçus' 100 \
+    "$({ grep -l 'name="form_id"' "$temporaire/suivantes"/* 2>/dev/null || true; } | wc -l | tr -d ' ')"
+verifier 'les formulaires suivants sont vides' '' "$(grep -rl 'prive-marque' "$temporaire/suivantes" || true)"
 
 # Douze commandes de montants tous différents, ensemble, puis quatre l'une après l'autre.
 envoyer_en_fond() { # numéro, THEIERE, TASSE
@@ -437,6 +473,92 @@ sans_fuite "$prives" "$temporaire/journaux" || code=$?
 verifier 'aucun email, référence ni secret dans les journaux' 0 "$code"
 verifier 'aucune écriture refusée' '' "$({ grep -ioE 'read-only file system|permission denied|failed to save|could not be saved' "$temporaire/journaux" || true; } | sort | uniq -c)"
 
+# Cherche les emails, références et secrets connus dans les journaux de tous les conteneurs de la pile.
+chercher_les_fuites() { # description
+    local code=0
+    cp "$prives" "$temporaire/prives-connus"
+    sql orders 'SELECT reference FROM orders' >>"$temporaire/prives-connus"
+    compose logs --no-color >"$temporaire/journaux"
+    sans_fuite "$temporaire/prives-connus" "$temporaire/journaux" || code=$?
+    verifier "$1 : aucun email, référence ni secret dans les journaux" 0 "$code"
+}
+
+etape 'Derrière un vrai proxy déclaré, en https'
+# Un Caddy devant les deux sites, avec son propre certificat. Mal élevé exprès : il ajoute à chaque demande un
+# X-Forwarded-Host étranger, qui doit rester sans effet.
+port_boutique="$GRAFANA_PORT"
+port_banque="$((GRAFANA_PORT + 1))"
+https_boutique="https://boutique.test:$port_boutique"
+https_banque="https://banque.test:$port_banque"
+cat >"$temporaire/proxy.caddyfile" <<PROXY
+{
+    admin off
+    auto_https disable_redirects
+    skip_install_trust
+}
+$https_boutique {
+    tls internal
+    reverse_proxy orders:8080 {
+        header_up X-Forwarded-Host pirate.example
+    }
+}
+$https_banque {
+    tls internal
+    reverse_proxy bank:8080 {
+        header_up X-Forwarded-Host pirate.example
+    }
+}
+PROXY
+chmod 644 "$temporaire/proxy.caddyfile"
+docker run -d --name "$COMPOSE_PROJECT_NAME-proxy" --network "${COMPOSE_PROJECT_NAME}_default" \
+    -p "127.0.0.1:$port_boutique:$port_boutique" -p "127.0.0.1:$port_banque:$port_banque" \
+    --volume "$temporaire/proxy.caddyfile:/etc/proxy.caddyfile:ro" --entrypoint frankenphp \
+    "$(image orders)" run --config /etc/proxy.caddyfile --adapter caddyfile >/dev/null
+adresse_du_proxy="$(docker inspect --format '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$COMPOSE_PROJECT_NAME-proxy")"
+[ -n "$adresse_du_proxy" ] || echec 'le proxy n’a pas d’adresse.'
+refus 'adresse en https sans proxy déclaré' 'SYMFONY_TRUSTED_PROXIES : est vide' '' \
+    env "SHOP_PUBLIC_URL=$https_boutique" docker compose run --rm --no-deps -T orders-migrate
+export SHOP_PUBLIC_URL="$https_boutique" BANK_PUBLIC_URL="$https_banque" SYMFONY_TRUSTED_PROXIES="$adresse_du_proxy"
+compose up -d --wait
+
+par_le_proxy=(--resolve "boutique.test:$port_boutique:127.0.0.1" --resolve "banque.test:$port_banque:127.0.0.1" --insecure)
+formulaire() { # adresse du formulaire, origine, options de curl
+    local adresse="$1" origine="$2"
+    shift 2
+    demander "$adresse" --header "Origin: $origine" --data-urlencode _token=csrf-token \
+        --data-urlencode "form_id=$(identifiant_de_formulaire)" --data-urlencode 'quantities[TASSE]=1' \
+        --data-urlencode 'email=prive-proxy@exemple.fr' "$@"
+}
+echo prive-proxy >>"$prives"
+le_proxy_repond() { demander "$https_boutique/" "${par_le_proxy[@]}" && [ "$statut" = 200 ]; }
+attendre 30 'la boutique derrière le proxy' le_proxy_repond
+sans 'X-Forwarded-Host étranger sans effet sur la boutique' pirate.example "$(cat "$temporaire/corps")"
+formulaire "$https_boutique/commander" "$https_boutique" "${par_le_proxy[@]}"
+verifier 'formulaire en https accepté' 303 "$statut"
+reference="$(entete Location | sed -n 's#.*/commande/\(C-[0-9A-Z]\{16\}\)$#\1#p')"
+[ -n "$reference" ] || echec 'le formulaire en https ne donne pas de référence.'
+sans 'la redirection reste chez la boutique' pirate.example "$(entete Location)"
+# Le port publié, sans passer par le proxy : les mêmes en-têtes, venus d'ailleurs, ne sont pas crus.
+formulaire "$boutique/commander" "$https_boutique" --header "Host: boutique.test:$port_boutique" --header 'X-Forwarded-Proto: https'
+verifier 'sans le proxy, « https » annoncé par le visiteur n’est pas cru' 422 "$statut"
+a_payer_en_https() { demander "$https_boutique/commande/$reference" "${par_le_proxy[@]}" && grep -q '<p class="status to_pay"' "$temporaire/corps"; }
+attendre 60 'la commande à payer, derrière le proxy' a_payer_en_https
+lien="$(sed -n "s#.*href=\"\($https_banque/payer/[^\"]*\)\".*#\1#p" "$temporaire/corps" | sed 's/&amp;/\&/g')"
+contient 'elle mène à la banque en https' "$https_banque/payer/" "$lien"
+demander "$lien" "${par_le_proxy[@]}"
+verifier 'page de la banque derrière le proxy' 200 "$statut"
+contient 'sa CSP permet le retour vers la boutique en https' "form-action 'self' $https_boutique;" "$(entete Content-Security-Policy)"
+sans 'X-Forwarded-Host étranger sans effet sur la banque' pirate.example "$(cat "$temporaire/corps")"
+demander "$lien" "${par_le_proxy[@]}" --header "Origin: $https_banque" --data '_token=csrf-token&action=pay'
+verifier 'paiement accepté en https' 303 "$statut"
+demander "$lien" "${par_le_proxy[@]}"
+contient 'retour vers la boutique, en https' "href=\"$https_boutique/commande/$reference\"" "$(cat "$temporaire/corps")"
+confirmee_en_https() { demander "$https_boutique/commande/$reference" "${par_le_proxy[@]}" && grep -q '<p class="status confirmed"' "$temporaire/corps"; }
+attendre 60 'la commande confirmée, derrière le proxy' confirmee_en_https
+chercher_les_fuites 'derrière le proxy'
+docker rm -f "$COMPOSE_PROJECT_NAME-proxy" >/dev/null
+unset SHOP_PUBLIC_URL BANK_PUBLIC_URL SYMFONY_TRUSTED_PROXIES
+
 etape 'La pile d’essai : le bilan, avec la surcharge tests/compose.essais.yaml'
 compose down --volumes --remove-orphans
 avec_essais
@@ -456,8 +578,9 @@ arreter() { # tout doit sortir avec le code 0 : 137 dirait qu'un conteneur a ét
     local debut=$SECONDS
     compose stop
     echo "Pile arrêtée en $((SECONDS - debut)) s."
-    verifier 'chaque conteneur s’arrête de lui-même' '' \
-        "$(docker inspect --format '{{.Name}} {{.State.ExitCode}}' $(compose ps -aq) | { grep -v ' 0$' || true; })"
+    tous_les_conteneurs
+    codes="$(docker inspect --format '{{.Name}} {{.State.ExitCode}}' $conteneurs)" || echec 'les conteneurs ne se lisent pas.'
+    verifier 'chaque conteneur s’arrête de lui-même' '' "$({ grep -v ' 0$' <<<"$codes" || true; })"
 }
 # Un verrou retient le Stock au milieu de son premier message : les autres attendent derrière lui.
 compose exec -T postgres psql -U postgres -d stock -qc "SET application_name = 'verrou'; BEGIN; LOCK TABLE stock_item IN ACCESS EXCLUSIVE MODE; SELECT pg_sleep(60)" >/dev/null 2>&1 &
@@ -495,6 +618,9 @@ compose up -d --wait
 for reference in "${references[@]}"; do attendre 90 "$reference confirmée" confirmee "$reference"; done
 parcours calme 120
 bilan --final
+# Les annulations, l'arrêt en plein travail et les reprises ont écrit dans d'autres journaux que ceux déjà lus.
+printf 'arret-\ncamille.\n' >>"$prives"
+chercher_les_fuites 'pile d’essai'
 
 etape 'La mémoire de la pile de production'
 docker stats --no-stream --format '{{.Name}} {{.MemUsage}}' $(compose ps -q | { grep -v "^$" || true; }) |
