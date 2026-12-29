@@ -132,8 +132,8 @@ final class ReportTest extends TestCase
         $reference = self::orderToPay();
         self::$bank->act(self::$databases->orderId($reference), 'late');
         self::$shop->waitFor($reference, 'refused');
-        // Le temps que les services finissent ; la banque encaisse cinq secondes après la date limite.
-        usleep(1_500_000);
+        // Aucune pause : la banque encaisse cinq secondes après la date limite, et le bilan attend déjà, pour lire, que
+        // plus rien ne change.
 
         try {
             self::assertStringContainsString('Reste : 1 paiements que la banque encaissera après leur date limite.', implode("\n", self::report()->errors));
