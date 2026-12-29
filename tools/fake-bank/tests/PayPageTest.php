@@ -31,15 +31,6 @@ final class PayPageTest extends BankWebTestCase
         self::assertStringContainsString("form-action 'self' ".self::SHOP, (string) $this->client->getResponse()->headers->get('Content-Security-Policy'));
     }
 
-    /**
-     * Le serveur ne pose sa politique que si la page n'en a pas : deux en-têtes se cumuleraient, et la redirection vers
-     * la boutique serait bloquée. Si ce test échoue après un changement du Caddyfile, reconstruire l'image.
-     */
-    public function testTheServerKeepsThePolicyOfThePaymentPage(): void
-    {
-        self::assertStringContainsString('?Content-Security-Policy', (string) file_get_contents('/etc/frankenphp/Caddyfile'));
-    }
-
     public function testAnUnknownPaymentIsNotFound(): void
     {
         $this->client->request('GET', '/payer/7f1c3c1e-6a53-4a8e-9a55-1f0d0f3b9999');

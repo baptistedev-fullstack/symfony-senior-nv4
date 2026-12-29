@@ -5,6 +5,7 @@ namespace App\Tests;
 use App\Tests\Support\BankWebTestCase;
 use App\Tests\Support\Receiver;
 use App\Webhook\SendDueWebhooks;
+use Doctrine\DBAL\Connection;
 use Monolog\Handler\TestHandler;
 use Monolog\LogRecord;
 use PHPUnit\Framework\Attributes\TestWith;
@@ -162,6 +163,72 @@ final class WebhookTest extends BankWebTestCase
 
         self::assertSame('2026-12-29T11:15:05+00:00', self::parse($this->receiver->received()[0])->getPayload()['data']['paidAt']);
         self::assertCount(1, $this->webhooks());
+    }
+
+    /** Une ligne que la banque ne sait plus lire ne bloque pas les autres, et ne se répète pas au journal. */
+    #[TestWith(["next_attempt_at = '10000-01-01 00:00:00'"])]
+    #[TestWith(["data = 'pas du JSON'"])]
+    public function testAnUnreadableWebhookDoesNotStopTheOthers(string $damage): void
+    {
+        $this->receiver = new Receiver(['204']);
+        $this->decide($this->openPayment('pay-1'), 'pay');
+        $this->decide($this->openPayment('pay-2'), 'pay');
+        $broken = $this->webhooks()[0]['id'];
+        self::getContainer()->get(Connection::class)->executeStatement('UPDATE outgoing_webhook SET '.$damage.' WHERE id = ?', [$broken]);
+        $this->client->disableReboot();
+        $log = self::getContainer()->get(TestHandler::class);
+        $log->clear();
+
+        $this->send();
+        $this->send();
+
+        self::assertCount(1, $this->receiver->received());
+        self::assertNotNull($this->webhooks()[1]['delivered_at']);
+        $errors = array_values(array_filter($log->getRecords(), static fn (LogRecord $record): bool => $record->level->value >= 400));
+        self::assertCount(1, $errors);
+        self::assertSame($broken, $errors[0]->context['id']);
+    }
+
+    public function testAnUnreadableLatePaymentDoesNotStopTheOthers(): void
+    {
+        $broken = $this->openPayment('pay-1');
+        $healthy = $this->openPayment('pay-2');
+        $this->decide($broken, 'late');
+        $this->decide($healthy, 'late');
+        // Ce qu'une date limite de fin d'an 9999 donnait : une année à cinq chiffres, « passée » pour SQLite.
+        $connection = self::getContainer()->get(Connection::class);
+        $connection->executeStatement("UPDATE bank_payment SET collect_at = '10000-01-01 00:00:04' WHERE id = ?", [$broken]);
+        $this->client->disableReboot();
+        $log = self::getContainer()->get(TestHandler::class);
+        $log->clear();
+        self::mockTime('2026-12-29 11:20:00 UTC');
+
+        $this->collect();
+        $this->collect();
+
+        self::assertSame('paid', $connection->fetchOne('SELECT status FROM bank_payment WHERE id = ?', [$healthy]));
+        self::assertCount(1, $this->webhooks());
+        self::assertCount(1, array_filter($log->getRecords(), static fn (LogRecord $record): bool => $record->level->value >= 400));
+    }
+
+    /** Sur « SIGTERM », l'envoi en cours se termine et est noté ; aucun autre ne commence. */
+    public function testAStoppedWorkerStartsNoOtherSend(): void
+    {
+        self::mockTime(new \DateTimeImmutable('-1 minute'));
+        $this->decide($this->openPayment('pay-1'), 'pay');
+        $this->decide($this->openPayment('pay-2'), 'pay');
+        $this->receiver = new Receiver(['hold', '204']);
+
+        $worker = new Process([\PHP_BINARY, 'bin/console', 'app:bank:run', '--env=test'], \dirname(__DIR__), timeout: 60);
+        $worker->start();
+        $this->receiver->waitFor(1);
+        $worker->signal(\SIGTERM);
+
+        self::assertSame(0, $worker->wait(), $worker->getErrorOutput());
+        self::assertCount(1, $this->receiver->received());
+        $attempts = array_column($this->webhooks(), 'attempts');
+        sort($attempts);
+        self::assertSame([0, 1], array_map(intval(...), $attempts));
     }
 
     /** Un worker tué pendant un envoi n'a rien noté : le webhook repart. */

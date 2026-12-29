@@ -2,6 +2,7 @@
 
 namespace App\Tests;
 
+use App\Bank;
 use App\Tests\Support\BankWebTestCase;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\TestWith;
@@ -73,6 +74,23 @@ final class ApiTest extends BankWebTestCase
         $this->openPayment(expiresAt: '2026-12-29T10:00:00+00:00');
     }
 
+    /** Les bornes comptent en UTC, et le paiement reste lisible jusqu'à la dernière. */
+    #[TestWith(['2000-01-01T00:00:00Z'])]
+    #[TestWith(['1999-12-31T23:59:00-00:01'])]
+    #[TestWith(['2100-12-31T23:59:59Z'])]
+    #[TestWith(['2101-01-01T00:00:00+00:01'])]
+    public function testADeadlineAtTheLimitsIsAccepted(string $expiresAt): void
+    {
+        $id = $this->openPayment(expiresAt: $expiresAt);
+
+        $this->decide($id, 'late');
+        self::getContainer()->get(Bank::class)->collectLatePayments();
+
+        $this->client->request('GET', '/payer/'.$id);
+        self::assertResponseIsSuccessful();
+        self::assertCount(1, $this->payments());
+    }
+
     /**
      * @return iterable<string, array{array<mixed>|string, ?string, int}>
      */
@@ -92,6 +110,15 @@ final class ApiTest extends BankWebTestCase
         yield 'montant démesuré' => [['amountCents' => 100_000_001] + self::PAYMENT, 'pay-1', 422];
         yield 'date sans fuseau' => [['expiresAt' => '2026-12-29T11:15:00'] + self::PAYMENT, 'pay-1', 422];
         yield 'date impossible' => [['expiresAt' => '2026-02-30T11:15:00Z'] + self::PAYMENT, 'pay-1', 422];
+        yield 'fuseau impossible' => [['expiresAt' => '2026-01-01T00:00:00+99:99'] + self::PAYMENT, 'pay-1', 422];
+        yield 'heure impossible' => [['expiresAt' => '2026-01-01T99:00:00Z'] + self::PAYMENT, 'pay-1', 422];
+        yield 'minuit écrit 24 h' => [['expiresAt' => '2026-01-01T24:00:00Z'] + self::PAYMENT, 'pay-1', 422];
+        yield 'après l’an 9999, une fois en UTC' => [['expiresAt' => '9999-12-31T23:59:59-23:00'] + self::PAYMENT, 'pay-1', 422];
+        yield 'dernière seconde de l’an 9999' => [['expiresAt' => '9999-12-31T23:59:59Z'] + self::PAYMENT, 'pay-1', 422];
+        yield 'avant 2000' => [['expiresAt' => '1999-12-31T23:59:59Z'] + self::PAYMENT, 'pay-1', 422];
+        yield 'après 2100' => [['expiresAt' => '2101-01-01T00:00:00Z'] + self::PAYMENT, 'pay-1', 422];
+        yield 'avant 2000 une fois en UTC' => [['expiresAt' => '2000-01-01T00:00:00+00:01'] + self::PAYMENT, 'pay-1', 422];
+        yield 'après 2100 une fois en UTC' => [['expiresAt' => '2100-12-31T23:59:59-00:01'] + self::PAYMENT, 'pay-1', 422];
         yield 'date en toutes lettres' => [['expiresAt' => 'tomorrow'] + self::PAYMENT, 'pay-1', 422];
     }
 

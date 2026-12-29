@@ -7,17 +7,23 @@ use App\Entity\BankRefund;
 use App\Entity\OutgoingWebhook;
 use App\Entity\PaymentStatus;
 use Doctrine\ORM\EntityManagerInterface;
-use Doctrine\ORM\Query;
 use Psr\Clock\ClockInterface;
+use Psr\Log\LoggerInterface;
 
 /**
  * Chaque opération lit puis écrit dans une transaction, qui tient le verrou d'écriture de SQLite dès son début : deux
  * demandes en même temps passent l'une après l'autre, et la seconde voit ce qu'a fait la première.
  */
-final readonly class Bank
+final class Bank
 {
-    public function __construct(private EntityManagerInterface $entityManager, private ClockInterface $clock)
-    {
+    /** @var array<string, true> les paiements dont la lecture ratée est déjà au journal */
+    private array $reported = [];
+
+    public function __construct(
+        private readonly EntityManagerInterface $entityManager,
+        private readonly ClockInterface $clock,
+        private readonly LoggerInterface $logger,
+    ) {
     }
 
     /**
@@ -74,21 +80,40 @@ final readonly class Bank
         });
     }
 
-    /** Encaisse les paiements « après le délai » dont l'heure est venue. */
+    /** Encaisse les paiements « après le délai » dont l'heure est venue, chacun dans sa transaction. */
     public function collectLatePayments(): void
     {
-        $this->entityManager->wrapInTransaction(function (): void {
-            $due = $this->entityManager
-                ->createQuery('SELECT p FROM '.BankPayment::class.' p WHERE p.status = :late AND p.collectAt <= :now')
-                ->setParameter('late', PaymentStatus::Late)
-                ->setParameter('now', $this->clock->now(), 'datetime_immutable')
-                ->setHint(Query::HINT_REFRESH, true)
-                ->getResult();
-            foreach ($due as $payment) {
+        $ids = $this->entityManager
+            ->createQuery('SELECT p.id FROM '.BankPayment::class.' p WHERE p.status = :late AND p.collectAt <= :now')
+            ->setParameter('late', PaymentStatus::Late)
+            ->setParameter('now', $this->clock->now(), 'datetime_immutable')
+            ->getSingleColumnResult();
+
+        foreach ($ids as $id) {
+            // Lu d'abord hors transaction : dans une transaction, une erreur fermerait l'EntityManager.
+            try {
+                $payment = $this->entityManager->find(BankPayment::class, $id);
+            } catch (\Throwable $exception) {
+                $this->entityManager->clear();
+                if (!isset($this->reported[$id])) {
+                    $this->reported[$id] = true;
+                    $this->logger->error('Paiement {id} illisible ; les autres sont encaissés.', ['id' => $id, 'exception' => $exception]);
+                }
+                continue;
+            }
+            if (null === $payment) {
+                continue;
+            }
+            $this->entityManager->wrapInTransaction(function () use ($payment): void {
+                // Relu sous le verrou.
+                $this->entityManager->refresh($payment);
+                if (PaymentStatus::Late !== $payment->status) {
+                    return;
+                }
                 $payment->pay($this->clock->now());
                 $this->announce($payment);
-            }
-        });
+            });
+        }
     }
 
     /**

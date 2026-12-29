@@ -43,7 +43,8 @@ final class RunBankCommand extends Command implements SignalableCommandInterface
 
         while (!$this->stopping && (null === $end || $this->clock->now()->getTimestamp() < $end)) {
             $this->bank->collectLatePayments();
-            ($this->sendDueWebhooks)();
+            // Sur « SIGTERM », l'envoi en cours se termine, et aucun autre ne commence : le reste partira au redémarrage.
+            ($this->sendDueWebhooks)(fn (): bool => $this->stopping);
             // Rien ne doit rester en mémoire d'un passage à l'autre.
             $this->entityManager->clear();
             $this->clock->sleep(self::PAUSE);

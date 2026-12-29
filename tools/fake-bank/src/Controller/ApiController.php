@@ -19,6 +19,10 @@ final readonly class ApiController
 {
     private const MAX_CENTS = 100_000_000;
 
+    /** Au-delà de ces années, SQLite, qui compare les dates comme du texte, se tromperait ou ne saurait les relire. */
+    private const FIRST_YEAR = 2000;
+    private const LAST_YEAR = 2100;
+
     /** Une date ISO 8601 complète, avec son fuseau. */
     private const INSTANT = '/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,6})?(Z|[+-]\d{2}:\d{2})$/D';
 
@@ -138,13 +142,22 @@ final readonly class ApiController
     {
         $text = $body['expiresAt'] ?? null;
         if (\is_string($text) && 1 === preg_match(self::INSTANT, $text)) {
-            $instant = new \DateTimeImmutable($text);
-            // Un 30 février serait accepté, reporté au 2 mars.
-            if (false === \DateTimeImmutable::getLastErrors()) {
-                return $instant;
+            try {
+                $instant = new \DateTimeImmutable($text);
+                // Un 30 février serait accepté, reporté au 2 mars.
+                $exact = false === \DateTimeImmutable::getLastErrors();
+            } catch (\DateMalformedStringException) {
+                $exact = false;
+            }
+            if ($exact) {
+                // L'année en UTC, telle qu'elle sera enregistrée : le fuseau peut la faire changer.
+                $year = (int) $instant->setTimezone(new \DateTimeZone('UTC'))->format('Y');
+                if ($year >= self::FIRST_YEAR && $year <= self::LAST_YEAR) {
+                    return $instant;
+                }
             }
         }
 
-        throw new Refused(422, '« expiresAt » : une date ISO 8601 avec son fuseau.');
+        throw new Refused(422, \sprintf('« expiresAt » : une date ISO 8601 avec son fuseau, de %d à %d.', self::FIRST_YEAR, self::LAST_YEAR));
     }
 }
