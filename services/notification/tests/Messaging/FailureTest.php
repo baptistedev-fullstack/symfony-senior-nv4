@@ -63,6 +63,26 @@ final class FailureTest extends KernelTestCase
         self::assertSame(['<'.Events::ORDER.'.confirmed@senior-nv4.exemple.fr>'], array_values(array_unique($ids)));
     }
 
+    /** La connexion se perd après chaque envoi, avant sa note : attendre la base sans limite enverrait l'email sans fin. */
+    public function testAConnectionLostAfterEachEmailDoesNotSendItForever(): void
+    {
+        $connection = self::getContainer()->get(Connection::class);
+        self::receive(...Events::contact());
+        // 08006 : le code que PostgreSQL et PDO donnent à une connexion perdue.
+        $connection->executeStatement("CREATE FUNCTION panne() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'coupée' USING ERRCODE = '08006'; END $$");
+        $connection->executeStatement("CREATE TRIGGER panne BEFORE UPDATE ON customer FOR EACH ROW WHEN (NEW.facts::text LIKE '%\"sent\":true%') EXECUTE FUNCTION panne()");
+
+        self::queue(...Events::confirmed());
+        for ($attempt = 1; $attempt <= 10; ++$attempt) {
+            self::work(limit: 1);
+            self::getContainer()->get('doctrine')->resetManager();
+        }
+
+        self::assertSame([6, 1], [\count(self::mail()->sent), self::failedCount()]);
+        $error = $connection->fetchOne("SELECT headers FROM messenger_messages WHERE queue_name = 'failed'");
+        self::assertStringContainsString('ConnectionException', (string) $error, 'La connexion était bien perdue.');
+    }
+
     /**
      * @param array<string, mixed>|string $body
      */

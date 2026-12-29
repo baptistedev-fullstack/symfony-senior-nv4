@@ -23,7 +23,7 @@ final class CopiedCodeTest extends TestCase
         }
         yield 'CorrelationId' => ['src/Infrastructure/Logging/CorrelationId.php', $all];
         yield 'RedactPersonalData' => ['src/Infrastructure/Logging/RedactPersonalData.php', ['orders', 'notification']];
-        foreach (['BoundedSerializer', 'SafeSerializer', 'ForgedEvent', 'RefuseForgedEvent'] as $class) {
+        foreach (['BoundedSerializer', 'SafeSerializer', 'ForgedEvent', 'RefuseForgedEvent', 'WaitForDatabase', 'DatabaseUnreachable'] as $class) {
             yield $class => ["src/Infrastructure/Messaging/$class.php", $all];
         }
         // Les deux services dont des pages ou un webhook lisent la base à travers le mode worker de FrankenPHP.
@@ -33,6 +33,7 @@ final class CopiedCodeTest extends TestCase
         yield 'RoutingKeyMiddleware' => ['src/Infrastructure/Messaging/RoutingKeyMiddleware.php', self::PUBLISHERS];
         yield 'TracesTest' => ['tests/Tracing/TracesTest.php', $all];
         yield 'CorrelationIdTest' => ['tests/Logging/CorrelationIdTest.php', $all];
+        yield 'WaitForDatabaseTest' => ['tests/Messaging/WaitForDatabaseTest.php', $all];
     }
 
     /** @param list<string> $services */

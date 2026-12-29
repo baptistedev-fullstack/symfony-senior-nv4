@@ -9,6 +9,8 @@ use App\Tests\Support\InterruptedTransaction;
 use App\Tests\Support\OrderState;
 use App\Tests\Support\ReceivesEvents;
 use Doctrine\DBAL\Connection;
+use Doctrine\DBAL\Driver\PDO\Exception as DriverError;
+use Doctrine\DBAL\Exception\ConnectionException;
 use Doctrine\ORM\EntityManagerInterface;
 use PHPUnit\Framework\Attributes\TestWith;
 use Symfony\Bundle\FrameworkBundle\Test\KernelTestCase;
@@ -102,6 +104,19 @@ final class FailureTest extends KernelTestCase
     private function paid(): array
     {
         return ['orderId' => $this->order->id, 'amountCents' => 1600];
+    }
+
+    /** Bien plus que cinq relances : le message attend le retour de la base, et « failed » reste vide. */
+    public function testALongDatabaseCutLosesNothing(): void
+    {
+        $this->transaction->failure = new ConnectionException(DriverError::new(new \PDOException('server closed the connection unexpectedly')), null);
+        $this->transaction->failuresLeft = 20;
+        self::queue('payment.succeeded.v1', $this->paid());
+
+        self::work();
+
+        self::assertSame(0, $this->transaction->failuresLeft);
+        self::assertEquals(new OrderState(['confirmed'], ['order.confirmed.v1'], inbox: 1), self::state());
     }
 
     public function testRetriesWaitLongerAndLonger(): void

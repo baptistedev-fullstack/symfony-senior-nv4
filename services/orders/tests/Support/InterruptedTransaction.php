@@ -11,6 +11,9 @@ final class InterruptedTransaction implements Transaction
 {
     public int $failuresLeft = 0;
 
+    /** La panne ; une erreur ordinaire si rien n'est donné. */
+    public ?\Throwable $failure = null;
+
     /** Faux : juste avant la fin de sa transaction. Vrai : juste après, dans le handler. */
     public bool $afterItsEnd = false;
 
@@ -47,6 +50,6 @@ final class InterruptedTransaction implements Transaction
     {
         $this->stateAtFailure = ($this->readState)();
 
-        throw new \RuntimeException('Panne après l’envoi.');
+        throw $this->failure ?? new \RuntimeException('Panne après l’envoi.');
     }
 }

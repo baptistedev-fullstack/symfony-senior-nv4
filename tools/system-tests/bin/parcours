@@ -44,6 +44,10 @@ try {
         case 'attendre':
             $shop->waitFor($arguments[0], $arguments[1], (int) ($arguments[2] ?? 30));
             break;
+        case 'payer':
+            $shop->waitFor($arguments[0], 'to_pay', (int) ($arguments[1] ?? 30));
+            $bank->act($databases->orderId($arguments[0]), 'pay');
+            break;
         case 'banque':
             $choice = $arguments[1];
             if (!in_array($choice, ['pay', 'decline', 'late'], true)) {

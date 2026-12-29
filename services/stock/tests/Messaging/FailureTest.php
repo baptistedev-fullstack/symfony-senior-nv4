@@ -8,6 +8,8 @@ use App\Tests\Support\InterruptedTransaction;
 use App\Tests\Support\ReceivesEvents;
 use App\Tests\Support\StockState;
 use Doctrine\DBAL\Connection;
+use Doctrine\DBAL\Driver\PDO\Exception as DriverError;
+use Doctrine\DBAL\Exception\ConnectionException;
 use Doctrine\ORM\EntityManagerInterface;
 use PHPUnit\Framework\Attributes\TestWith;
 use Symfony\Bundle\FrameworkBundle\Test\KernelTestCase;
@@ -96,6 +98,19 @@ final class FailureTest extends KernelTestCase
 
         self::retryFailed();
 
+        self::assertEquals(new StockState(['TASSE' => 3], ['accepted'], ['stock.reserved.v1'], inbox: 1), self::state());
+    }
+
+    /** Bien plus que cinq relances : le message attend le retour de la base, et « failed » reste vide. */
+    public function testALongDatabaseCutLosesNothing(): void
+    {
+        $this->transaction->failure = new ConnectionException(DriverError::new(new \PDOException('server closed the connection unexpectedly')), null);
+        $this->transaction->failuresLeft = 20;
+        self::queue('order.placed.v1', self::orderPlaced(self::ORDER, ['TASSE' => 2]));
+
+        self::work();
+
+        self::assertSame(0, $this->transaction->failuresLeft);
         self::assertEquals(new StockState(['TASSE' => 3], ['accepted'], ['stock.reserved.v1'], inbox: 1), self::state());
     }
 

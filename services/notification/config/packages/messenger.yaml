@@ -21,6 +21,9 @@ messenger:
                 # RefuseForgedEvent passe avant tous les autres : sa place est dans son attribut.
                 # SendDueEmails passe avant la transaction : il envoie une fois l'événement enregistré.
                 - App\Infrastructure\Messaging\SendDueEmails
+                # Base injoignable : l'événement attend son retour, sans user ses relances. SendDueEmails reste dehors : un email
+                # parti dont la note se perd ne doit pas repartir sans fin.
+                - App\Infrastructure\Messaging\WaitForDatabase
                 # L'inbox et ce que l'événement apprend sont gardés ensemble, ou pas du tout.
                 - doctrine_transaction
 

@@ -33,8 +33,7 @@ grep -qF 'order.placed.v1' "$temporaire/trace" || echec 'Grafana ne lit pas la t
 etape 'Traces allumées, Tempo arrêté'
 compose stop tempo
 reference="$(parcours commander "camille.$RANDOM$RANDOM@exemple.fr" TASSE=1)"
-parcours attendre "$reference" to_pay
-parcours banque "$reference" pay
+parcours payer "$reference"
 parcours attendre "$reference" confirmed
 parcours calme
 bilan --final

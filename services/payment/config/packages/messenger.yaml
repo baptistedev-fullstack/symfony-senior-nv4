@@ -20,6 +20,8 @@ messenger:
             middleware:
                 # RefuseForgedEvent passe avant tous les autres : sa place est dans son attribut.
                 - App\Infrastructure\Messaging\RoutingKeyMiddleware
+                # Base injoignable : le message attend son retour, sans user ses relances.
+                - App\Infrastructure\Messaging\WaitForDatabase
                 # Tout ce que fait un handler est gardé ensemble, ou pas du tout : inbox, paiement et messages à envoyer.
                 - doctrine_transaction
 
