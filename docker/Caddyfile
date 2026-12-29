@@ -43,7 +43,8 @@
 		# « ? » : la page d'une commande le pose déjà elle-même, et il ne doit pas être envoyé deux fois.
 		?Referrer-Policy same-origin
 		# Tout est interdit, sauf ce que les pages utilisent : style.css, l'icône vide (data:,) et nos formulaires.
-		Content-Security-Policy "default-src 'none'; style-src 'self'; img-src data:; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"
+		# « ? » : la page de paiement de la banque pose la sienne, qui permet aussi la redirection vers la boutique.
+		?Content-Security-Policy "default-src 'none'; style-src 'self'; img-src data:; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"
 	}
 
 	root /app/public

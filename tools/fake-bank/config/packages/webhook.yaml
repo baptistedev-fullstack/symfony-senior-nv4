@@ -1,0 +1,4 @@
+# yaml-language-server: $schema=../schema.json
+# Seul l'envoi sert : Standard Webhooks, que Paiement vérifie avec le même composant.
+webhook:
+    signature_format: standard

@@ -133,7 +133,7 @@ services:
       MESSENGER_AMQP_DSN: "amqp://orders:${ORDERS_AMQP_PASSWORD:-orders-amqp-dev}@rabbitmq:5672/%2f"
       # L'adresse de la boutique et celle de la banque, telles que le navigateur les voit.
       DEFAULT_URI: "${SHOP_PUBLIC_URL:-http://127.0.0.1:${ORDERS_PORT:-8084}}"
-      BANK_PUBLIC_URL: "${BANK_PUBLIC_URL:-http://127.0.0.1:8085}"
+      BANK_PUBLIC_URL: "${BANK_PUBLIC_URL:-http://127.0.0.1:${BANK_PORT:-8085}}"
     volumes:
       - ./services/orders:/app
       - ./contracts:/contracts:ro
@@ -230,6 +230,60 @@ services:
       test: ["CMD", "php", "bin/console", "messenger:stats", "incoming"]
     depends_on: *payment-needs
 
+  # La banque simulée, un outil d'essai hors des services : http://127.0.0.1:8085. Aucun argent réel.
+  # Elle n'attend ni RabbitMQ, ni PostgreSQL, ni Paiement : ses webhooks patientent tant qu'il ne répond pas.
+  bank:
+    <<: *dev
+    environment: &bank-env
+      # Visibles comme tels : ils ne servent que sur cette machine.
+      BANK_API_TOKEN: "${BANK_API_TOKEN:-bank-api-token-dev}"
+      BANK_WEBHOOK_SECRET: "${BANK_WEBHOOK_SECRET:-whsec_c2VjcmV0LXdlYmhvb2stZGUtZGV2ZWxvcHBlbWVudA==}"
+      # L'adresse de la banque vue du navigateur, qui est dans les liens de paiement, et celle vue des conteneurs.
+      BANK_PUBLIC_URL: "${BANK_PUBLIC_URL:-http://127.0.0.1:${BANK_PORT:-8085}}"
+      BANK_INTERNAL_URL: "http://bank:8080"
+      # La boutique telle que le navigateur la voit, la même que pour Commande : la banque ne renvoie que là.
+      SHOP_PUBLIC_URL: "${SHOP_PUBLIC_URL:-http://127.0.0.1:${ORDERS_PORT:-8084}}"
+      PAYMENT_WEBHOOK_URL: "${PAYMENT_WEBHOOK_URL:-http://payment:8080/webhook/bank}"
+      # SQLite, dans un volume partagé par le site et son worker.
+      DATABASE_URL: "sqlite:////data/bank.db"
+    volumes: &bank-code
+      - ./tools/fake-bank:/app
+      - bank_data:/data
+    ports:
+      - "127.0.0.1:${BANK_PORT:-8085}:8080"
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "--silent", "--max-time", "4", "--output", "/dev/null", "http://127.0.0.1:8080/sante/vivant"]
+      interval: 30s
+      timeout: 5s
+      start_period: 20s
+      start_interval: 1s
+      retries: 3
+    depends_on:
+      bank-migrate: { condition: service_completed_successfully }
+
+  # Contrôle les jetons et les adresses, puis prépare la base. Le site et le worker attendent sa réussite.
+  bank-migrate:
+    <<: *dev
+    command: ["sh", "-c", "php bin/console app:bank:check && php bin/console doctrine:migrations:migrate --no-interaction --allow-no-migration"]
+    environment: *bank-env
+    volumes: *bank-code
+
+  # Envoie les webhooks et encaisse les paiements « après le délai ».
+  bank-worker:
+    <<: *dev
+    command: ["php", "bin/console", "app:bank:run", "--time-limit=3600", "-v"]
+    environment: *bank-env
+    volumes: *bank-code
+    restart: unless-stopped
+    # Le temps de finir l'envoi en cours.
+    stop_grace_period: 10s
+    healthcheck:
+      <<: *worker-health
+      test: ["CMD", "php", "bin/console", "dbal:run-sql", "SELECT COUNT(*) FROM outgoing_webhook"]
+    depends_on:
+      bank-migrate: { condition: service_completed_successfully }
+
   # Lancé à la demande : ./service system-tests vendor/bin/phpunit
   system-tests:
     <<: *dev
@@ -243,3 +297,4 @@ services:
 volumes:
   rabbitmq_data:
   postgres_data:
+  bank_data:

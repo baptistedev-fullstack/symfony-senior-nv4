@@ -1,0 +1,6 @@
+# yaml-language-server: $schema=../schema.json
+# CSRF sans session ni JavaScript : Symfony compare l'en-tête Origin ou Referer à l'adresse du site.
+framework:
+    csrf_protection:
+        stateless_token_ids:
+            - submit

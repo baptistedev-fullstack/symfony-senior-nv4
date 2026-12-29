@@ -1,0 +1,45 @@
+{% extends 'base.html.twig' %}
+
+{% block title %}Paiement · Banque simulée{% endblock %}
+
+{% block body %}
+    <h1>Paiement de {{ payment.amountCents|euros }}</h1>
+    <p>Commande <span class="reference">{{ payment.reference }}</span></p>
+
+    {% if error %}
+        <p class="error" role="alert">{{ error }}</p>
+    {% endif %}
+
+    {# Un signe et des mots : l'état ne se lit pas qu'à la couleur. #}
+    {% set status = payment.status.value %}
+    {% if status == 'pending' %}
+        <p class="status">À payer avant {{ payment.expiresAt|date('H:i', 'Europe/Paris') }}, heure de Paris.</p>
+
+        <form method="post" action="{{ path('app_pay_decide', {id: payment.id}) }}">
+            <input type="hidden" name="_token" value="{{ csrf_token('submit') }}">
+            {% if retour %}<input type="hidden" name="retour" value="{{ retour }}">{% endif %}
+            <p class="row">
+                <button type="submit" name="action" value="pay">Payer</button>
+                <button type="submit" name="action" value="decline" class="secondary">Refuser</button>
+                <button type="submit" name="action" value="late" class="secondary">Payer après le délai</button>
+            </p>
+        </form>
+        <p>« Payer après le délai » débite après la date limite : la boutique doit alors rembourser.</p>
+    {% else %}
+        <p class="status {{ status }}">
+            {% if status == 'paid' %}
+                <span aria-hidden="true">✓</span> Paiement encaissé
+            {% elseif status == 'declined' %}
+                <span aria-hidden="true">✗</span> Paiement refusé
+            {% else %}
+                <span aria-hidden="true">⟳</span> Paiement accepté : il sera encaissé après la date limite, vers {{ payment.collectAt|date('H:i', 'Europe/Paris') }}.
+            {% endif %}
+        </p>
+        {% if payment.refundedCents %}
+            <p><span aria-hidden="true">↩</span> {{ payment.refundedCents|euros }} remboursés</p>
+        {% endif %}
+        {% if retour %}
+            <p><a href="{{ retour }}">Retour à la boutique</a></p>
+        {% endif %}
+    {% endif %}
+{% endblock %}

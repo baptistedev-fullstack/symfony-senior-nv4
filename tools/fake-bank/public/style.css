@@ -1,0 +1,16 @@
+*, *::before, *::after { box-sizing: border-box; }
+body { max-width: 40rem; margin: 0 auto; padding: 1rem; font-family: system-ui, sans-serif; line-height: 1.5; color: #1a2433; background: #fff; overflow-wrap: anywhere; }
+.banner { font-weight: 700; margin: 0; padding: .5rem .75rem; background: #fff1c2; border: 2px solid #7a5b00; border-radius: .25rem; }
+a { color: #0b4f9c; }
+:focus-visible { outline: 3px solid #0b4f9c; outline-offset: 2px; }
+.skip, .hidden { position: absolute; left: -999rem; }
+.skip:focus { position: static; }
+button { font: inherit; min-height: 2.75rem; padding: .25rem .75rem; max-width: 100%; color: #fff; background: #0b4f9c; border: 1px solid #0b4f9c; border-radius: .25rem; cursor: pointer; }
+button.secondary { color: #0b4f9c; background: #fff; }
+.row { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; margin: .25rem 0; }
+.error { color: #a3121f; font-weight: 600; }
+.status { font-weight: 600; border-left: .25rem solid #6b7686; padding-left: .75rem; }
+.status.paid { border-color: #1d6b34; }
+.status.declined { border-color: #a3121f; }
+/* L’identifiant sur sa ligne : sur un petit écran, elle se couperait au milieu. */
+.reference { display: block; font-size: 1.1rem; }
