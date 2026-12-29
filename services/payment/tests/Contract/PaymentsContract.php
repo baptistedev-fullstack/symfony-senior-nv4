@@ -2,6 +2,7 @@
 
 namespace App\Tests\Contract;
 
+use App\Application\PaymentNotFound;
 use App\Application\Payments;
 use App\Application\Transaction;
 use App\Domain\Payment;
@@ -55,7 +56,7 @@ trait PaymentsContract
     public function testAPaymentComesBackIdentical(\Closure $history): void
     {
         $saved = $this->transaction()->run(function () use ($history): Payment {
-            $payment = $this->payments()->getForChange(self::ORDER);
+            $payment = $this->payments()->getOrStartForChange(self::ORDER);
             $history($payment);
             $this->payments()->save($payment);
             $payment->pullEvents();
@@ -64,15 +65,29 @@ trait PaymentsContract
         });
 
         self::assertEquals($saved, $this->read(self::ORDER));
-        self::assertEquals(Payment::start(self::OTHER_ORDER), $this->read(self::OTHER_ORDER));
     }
 
     public function testAChangeIsKeptOnlyWhenSaved(): void
     {
-        $this->transaction()->run(fn () => $this->payments()->getForChange(self::ORDER)->learnAmount(1600, new \DateTimeImmutable()));
+        $this->transaction()->run(fn () => $this->payments()->getOrStartForChange(self::ORDER)->learnAmount(1600, new \DateTimeImmutable()));
 
         self::assertNull($this->read(self::ORDER)->cents());
         self::assertSame(PaymentStatus::Waiting, $this->read(self::ORDER)->status());
+    }
+
+    /** Lire ne crée rien : une commande inconnue le reste. */
+    public function testAnUnknownPaymentIsNotCreatedByReadingIt(): void
+    {
+        $this->transaction()->run(fn () => $this->payments()->getOrStartForChange(self::ORDER));
+
+        for ($reading = 1; $reading <= 2; ++$reading) {
+            try {
+                $this->read(self::OTHER_ORDER);
+                self::fail("Trouvé à la lecture $reading.");
+            } catch (PaymentNotFound) {
+            }
+        }
+        self::assertEquals(Payment::start(self::ORDER), $this->read(self::ORDER));
     }
 
     public function testAPaymentNeverReadCannotBeSaved(): void

@@ -23,7 +23,7 @@ final readonly class Ports
     ) {
     }
 
-    /** Le paiement tel que la base le garde : une transaction vide Doctrine en finissant. */
+    /** Le paiement tel que la base le garde : une transaction vide Doctrine en finissant. Inconnu, il n'est pas créé. */
     public function read(string $orderId): Payment
     {
         $this->transaction->run(static fn () => null);

@@ -7,6 +7,9 @@ namespace App\Application;
  */
 final readonly class PaymentDelay
 {
+    /** Le stock reste réservé pendant ce temps : « PT15H » tapé pour « PT15M » le bloquerait quinze heures. */
+    private const MAX = 'PT1H';
+
     private \DateInterval $delay;
 
     /**
@@ -14,7 +17,7 @@ final readonly class PaymentDelay
      */
     public function __construct(string $delay)
     {
-        $error = "PAYMENT_DELAY vaut « $delay » : il faut une durée ISO 8601 positive, comme « PT15M ».";
+        $error = "PAYMENT_DELAY vaut « $delay » : il faut une durée ISO 8601 d'une seconde à une heure, comme « PT15M ».";
         // PHP lit « PT15M PT1H » comme une heure, sans rien dire.
         if (1 !== preg_match('/^P[\dYMWDTHS]+$/D', $delay)) {
             throw new \InvalidArgumentException($error);
@@ -24,7 +27,9 @@ final readonly class PaymentDelay
         } catch (\DateMalformedIntervalStringException) {
             throw new \InvalidArgumentException($error);
         }
-        if ($this->deadline(new \DateTimeImmutable('@0')) <= new \DateTimeImmutable('@0')) {
+        $start = new \DateTimeImmutable('@0');
+        $deadline = $this->deadline($start);
+        if ($deadline <= $start || $deadline > $start->add(new \DateInterval(self::MAX))) {
             throw new \InvalidArgumentException($error);
         }
     }

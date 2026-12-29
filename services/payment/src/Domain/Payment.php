@@ -79,7 +79,10 @@ final class Payment
         if ($cents < 1) {
             throw new \InvalidArgumentException('Un paiement a un montant positif.');
         }
-        $this->cents ??= $cents;
+        if (null !== $this->cents && $cents !== $this->cents) {
+            throw new ContradictoryAnswer('Commande annonce un autre total pour la même commande.');
+        }
+        $this->cents = $cents;
         $this->askTheBankOnceReady($deadline);
     }
 

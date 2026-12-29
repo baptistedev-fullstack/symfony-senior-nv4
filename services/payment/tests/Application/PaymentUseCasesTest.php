@@ -3,6 +3,7 @@
 namespace App\Tests\Application;
 
 use App\Application\PaymentDelay;
+use App\Application\PaymentNotFound;
 use App\Application\PreparePayment;
 use App\Application\SettlePayment;
 use App\Domain\Event\BankMustBeAsked;
@@ -131,9 +132,35 @@ final class PaymentUseCasesTest extends TestCase
         self::assertSame(['lock payment', 'save payment', 'publish'], $this->transaction->journal);
     }
 
+    /**
+     * Seules la commande et la réservation font naître un paiement : le reste parle d'un paiement connu.
+     *
+     * @param list<mixed> $more
+     */
+    #[TestWith(['opened', ['banque-1', 'http://banque/1']])]
+    #[TestWith(['received', ['banque-1', 1600, new \DateTimeImmutable('2026-12-28 12:15:00 UTC')]])]
+    #[TestWith(['declined', []])]
+    #[TestWith(['expired', []])]
+    #[TestWith(['abandoned', []])]
+    #[TestWith(['cancelled', []])]
+    #[TestWith(['refunded', []])]
+    public function testNothingIsSettledForAnUnknownOrder(string $action, array $more): void
+    {
+        try {
+            $this->settle->{$action}('inconnue', ...$more);
+            self::fail('Commande inconnue acceptée.');
+        } catch (PaymentNotFound) {
+            // Aucune ligne n'est créée au passage.
+            $this->expectException(PaymentNotFound::class);
+            $this->transaction->run(fn () => $this->payments->getForChange('inconnue'));
+        }
+    }
+
     /** Une annulation sans paiement est une anomalie : le message ne doit pas être oublié. */
     public function testCancellingAnUnpaidOrderIsAnError(): void
     {
+        $this->asked();
+
         $this->expectException(\DomainException::class);
         $this->settle->cancelled('1');
     }

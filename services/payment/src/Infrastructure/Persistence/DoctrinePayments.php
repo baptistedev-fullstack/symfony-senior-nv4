@@ -2,6 +2,7 @@
 
 namespace App\Infrastructure\Persistence;
 
+use App\Application\PaymentNotFound;
 use App\Application\Payments;
 use App\Domain\Payment;
 use Doctrine\DBAL\LockMode;
@@ -18,6 +19,15 @@ final readonly class DoctrinePayments implements Payments
 
     public function getForChange(string $orderId): Payment
     {
+        // Avec un verrou, find() relit la ligne même si Doctrine la connaît déjà.
+        $record = $this->manager->find(PaymentRecord::class, $orderId, LockMode::PESSIMISTIC_WRITE)
+            ?? throw new PaymentNotFound("Aucun paiement pour la commande {$orderId}.");
+
+        return $this->translator->toDomain($record);
+    }
+
+    public function getOrStartForChange(string $orderId): Payment
+    {
         $connection = $this->manager->getConnection();
         // Hors transaction, la ligne serait créée, puis le verrou refusé.
         if (!$connection->isTransactionActive()) {
@@ -31,10 +41,7 @@ final readonly class DoctrinePayments implements Payments
             [$new->orderId, $new->status()->value, $new->refund()->value],
         );
 
-        // Avec un verrou, find() relit la ligne même si Doctrine la connaît déjà.
-        return $this->translator->toDomain(
-            $this->manager->find(PaymentRecord::class, $orderId, LockMode::PESSIMISTIC_WRITE) ?? throw new \LogicException("Le paiement de {$orderId} vient d'être créé."),
-        );
+        return $this->getForChange($orderId);
     }
 
     public function save(Payment $payment): void

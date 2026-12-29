@@ -21,7 +21,7 @@ final readonly class PreparePayment
     public function amount(string $orderId, int $cents): void
     {
         $this->transaction->run(function () use ($orderId, $cents): void {
-            $payment = $this->payments->getForChange($orderId);
+            $payment = $this->payments->getOrStartForChange($orderId);
             $payment->learnAmount($cents, $this->delay->deadline($this->clock->now()));
             $this->payments->save($payment);
             $this->events->publish(...$payment->pullEvents());
@@ -31,7 +31,7 @@ final readonly class PreparePayment
     public function reservation(string $orderId): void
     {
         $this->transaction->run(function () use ($orderId): void {
-            $payment = $this->payments->getForChange($orderId);
+            $payment = $this->payments->getOrStartForChange($orderId);
             $payment->learnReservation($this->delay->deadline($this->clock->now()));
             $this->payments->save($payment);
             $this->events->publish(...$payment->pullEvents());

@@ -197,9 +197,10 @@ services:
       - ./services/payment:/app
       - ./contracts:/contracts:ro
 
+  # Contrôle les réglages, puis prépare la base. Tout le service attend sa réussite.
   payment-migrate:
     <<: *dev
-    command: ["php", "bin/console", "doctrine:migrations:migrate", "--no-interaction", "--allow-no-migration"]
+    command: ["sh", "-c", "php bin/console app:payment:check && php bin/console doctrine:migrations:migrate --no-interaction --allow-no-migration"]
     environment: *payment-env
     volumes: &payment-code
       - ./services/payment:/app

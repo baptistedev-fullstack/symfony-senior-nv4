@@ -52,17 +52,27 @@ final class PaymentTest extends TestCase
         self::assertEquals([new BankMustBeAsked(self::ORDER, 1600, self::limit())], $events);
     }
 
-    /** Un total est figé à la commande. La banque a reçu le premier : le changer ensuite refuserait son argent. */
-    public function testTheFirstAmountIsKept(): void
+    /** Un total est figé à la commande : un second, différent, est une anomalie à toute étape. */
+    #[DataProvider('knownAmounts')]
+    public function testAnotherTotalIsAnAnomaly(Payment $payment): void
     {
-        $payment = Payment::start(self::ORDER);
-        $payment->learnAmount(1600, self::limit());
-        $payment->learnAmount(800, self::limit());
-        $payment->learnReservation(self::limit());
-        $payment->learnAmount(800, self::limit());
+        $before = self::snapshot($payment);
 
-        self::assertSame(1600, $payment->cents());
-        self::assertEquals([new BankMustBeAsked(self::ORDER, 1600, self::limit())], $payment->pullEvents());
+        try {
+            $payment->learnAmount(800, self::limit());
+            self::fail('Second total accepté.');
+        } catch (ContradictoryAnswer) {
+            self::assertEquals($before, self::snapshot($payment));
+        }
+    }
+
+    /** @return iterable<string, array{Payment}> */
+    public static function knownAmounts(): iterable
+    {
+        yield 'en attente de la réservation' => [self::after('learnAmount')];
+        foreach ([PaymentStatus::Asked, PaymentStatus::Open, PaymentStatus::Paid, PaymentStatus::Failed] as $status) {
+            yield $status->value => [self::paymentIn($status)];
+        }
     }
 
     /** Elle fait partie de la demande : recalculée, la banque refuserait la relance. */

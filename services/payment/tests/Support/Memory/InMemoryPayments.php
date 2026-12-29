@@ -2,6 +2,7 @@
 
 namespace App\Tests\Support\Memory;
 
+use App\Application\PaymentNotFound;
 use App\Application\Payments;
 use App\Domain\Payment;
 
@@ -15,6 +16,13 @@ final class InMemoryPayments implements Payments
     }
 
     public function getForChange(string $orderId): Payment
+    {
+        $this->transaction->requireOpen('lock payment');
+
+        return self::copy($this->payments[$orderId] ?? throw new PaymentNotFound($orderId));
+    }
+
+    public function getOrStartForChange(string $orderId): Payment
     {
         $this->transaction->requireOpen('lock payment');
 

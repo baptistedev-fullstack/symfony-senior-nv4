@@ -16,7 +16,7 @@ final class DoctrinePaymentsTest extends KernelTestCase
     public function testALockedPaymentIsReadAgain(): void
     {
         $status = $this->transaction()->run(function (): PaymentStatus {
-            self::assertFalse($this->payments()->getForChange(self::ORDER)->isReserved());
+            self::assertFalse($this->payments()->getOrStartForChange(self::ORDER)->isReserved());
             $this->changeElsewhere("UPDATE payment SET status = 'asked', cents = 1600, reserved = true, deadline = now()");
 
             return $this->payments()->getForChange(self::ORDER)->status();
@@ -28,7 +28,7 @@ final class DoctrinePaymentsTest extends KernelTestCase
     public function testAPaymentCannotBeLockedOutsideATransaction(): void
     {
         try {
-            $this->payments()->getForChange(self::ORDER);
+            $this->payments()->getOrStartForChange(self::ORDER);
             self::fail('Transaction demandée.');
         } catch (TransactionRequiredException) {
             self::assertSame(0, $this->manager()->getConnection()->fetchOne('SELECT COUNT(*) FROM payment'));

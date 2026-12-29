@@ -28,7 +28,7 @@ final class DoctrineTransactionTest extends KernelTestCase
      */
     public function testTheSameProcessStillSavesAfterARefusal(): void
     {
-        $this->refuse(fn () => $this->ports->settlePayment->cancelled(self::OTHER_ORDER));
+        $this->refuse(fn () => $this->ports->preparePayment->amount(self::OTHER_ORDER, 0));
         self::assertSame([1600], $this->amounts());
 
         self::assertTrue($this->manager->isOpen());
@@ -65,7 +65,7 @@ final class DoctrineTransactionTest extends KernelTestCase
     {
         $result = $this->ports->transaction->run(function (): string {
             $this->ports->preparePayment->amount(self::OTHER_ORDER, 800);
-            $this->refuse(fn () => $this->ports->settlePayment->cancelled('0197a3c2-5d4e-7b1f-8a60-3c9d2e7f4b17'));
+            $this->refuse(fn () => $this->ports->preparePayment->amount('0197a3c2-5d4e-7b1f-8a60-3c9d2e7f4b17', 0));
 
             return 'fini';
         });
@@ -81,7 +81,7 @@ final class DoctrineTransactionTest extends KernelTestCase
     {
         try {
             $action();
-        } catch (\DomainException) {
+        } catch (\DomainException|\InvalidArgumentException) {
             return;
         }
         self::fail('Refus attendu');
