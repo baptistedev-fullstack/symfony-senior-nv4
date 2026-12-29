@@ -2,6 +2,7 @@
 
 namespace App\Tests\Messaging;
 
+use App\Infrastructure\Messaging\BoundedSerializer;
 use PHPUnit\Framework\Attributes\TestWith;
 use Symfony\Bundle\FrameworkBundle\Test\KernelTestCase;
 use Symfony\Component\Messenger\Bridge\Amqp\Transport\AmqpReceivedStamp;
@@ -10,10 +11,13 @@ use Symfony\Component\Messenger\Bridge\Amqp\Transport\AmqpStamp;
 use Symfony\Component\Messenger\Bridge\Amqp\Transport\Connection;
 use Symfony\Component\Messenger\Envelope;
 use Symfony\Component\Messenger\Exception\MessageDecodingFailedException;
+use Symfony\Component\Messenger\Stamp\CausationStamp;
+use Symfony\Component\Messenger\Stamp\CorrelationStamp;
 use Symfony\Component\Messenger\Stamp\ErrorDetailsStamp;
 use Symfony\Component\Messenger\Stamp\MessageIdStamp;
 use Symfony\Component\Messenger\Stamp\ReceivedStamp;
 use Symfony\Component\Messenger\Stamp\RedeliveryStamp;
+use Symfony\Component\Messenger\Transport\Serialization\Serializer;
 use Symfony\Component\Messenger\Transport\Serialization\SerializerInterface;
 
 /**
@@ -37,14 +41,15 @@ final class BoundedSerializerTest extends KernelTestCase
         }
     }
 
-    #[TestWith([255, false])]
-    #[TestWith([256, true])]
+    /** 190 : la largeur de la colonne « message_id » de l'inbox. Au-delà, l'écrire échouerait à chaque essai. */
+    #[TestWith([190, false])]
+    #[TestWith([191, true])]
     public function testAnIdentifierHasALimit(int $size, bool $refused): void
     {
         $envelope = self::read(self::CANCELLED, ['message_id' => str_repeat('a', $size)]);
 
         self::assertSame($refused, $envelope->getMessage() instanceof MessageDecodingFailedException);
-        self::assertSame(255, \strlen((string) $envelope->last(MessageIdStamp::class)?->getId()));
+        self::assertSame(190, \strlen((string) $envelope->last(MessageIdStamp::class)?->getId()));
     }
 
     /** @param non-empty-string $body */
@@ -77,7 +82,7 @@ final class BoundedSerializerTest extends KernelTestCase
     {
         $received = self::createStub(\AMQPEnvelope::class);
         $received->method('getHeaders')->willReturn(['x-inconnu' => str_repeat('a', 100_000)]);
-        $retry = self::read(self::CANCELLED, ['message_id' => 'message-1', 'x-inconnu' => str_repeat('a', 100_000)])->with(
+        $retry = self::read(self::CANCELLED, ['message_id' => 'message-1', 'correlation_id' => 'histoire-1', 'causation_id' => 'cause-1', 'x-inconnu' => str_repeat('a', 100_000)])->with(
             new ReceivedStamp('incoming'),
             new AmqpReceivedStamp($received, 'stock'),
             ErrorDetailsStamp::create(new \RuntimeException(str_repeat('a', 60_000))),
@@ -92,8 +97,31 @@ final class BoundedSerializerTest extends KernelTestCase
             $back = self::serializer()->decode(['body' => $body, 'headers' => $headers]);
             self::assertSame(5, $back->last(RedeliveryStamp::class)?->getRetryCount());
             self::assertSame('message-1', $back->last(MessageIdStamp::class)?->getId());
+            // Sans eux, l'histoire d'une commande se couperait à la première relance.
+            self::assertSame('histoire-1', $back->last(CorrelationStamp::class)?->getId());
+            self::assertSame('cause-1', $back->last(CausationStamp::class)?->getId());
         });
         (new AmqpSender($connection, self::serializer()))->send($retry);
+    }
+
+    /**
+     * Un compte négatif, forgé, donnerait à la relance un délai nul : elle partirait par l'échangeur par défaut, refusé à
+     * ce compte, et le worker s'arrêterait à chaque fois.
+     */
+    #[TestWith([-1])]
+    #[TestWith([-2000])]
+    public function testANegativeRetryCountIsZero(int $count): void
+    {
+        $received = ['body' => self::CANCELLED, 'headers' => ['type' => 'order.cancelled.v1', 'X-Message-Stamp-'.RedeliveryStamp::class => "[{\"retryCount\":$count}]"]];
+        $strategy = self::getContainer()->get('messenger.retry.multiplier_retry_strategy.incoming');
+
+        // La seconde fois sans InteropSerializer, qui l'ôte aussi : cette borne ne compte pas sur lui.
+        foreach ([self::serializer(), new BoundedSerializer(Serializer::create())] as $serializer) {
+            $envelope = $serializer->decode($received);
+
+            self::assertSame(0, RedeliveryStamp::getRetryCountFromEnvelope($envelope));
+            self::assertEqualsWithDelta(500, $strategy->getWaitingTime($envelope), 51);
+        }
     }
 
     /**

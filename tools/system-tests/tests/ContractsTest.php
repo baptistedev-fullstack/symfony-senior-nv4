@@ -108,6 +108,30 @@ final class ContractsTest extends TestCase
     }
 
     /**
+     * Une commande bornée donne des événements bornés : aucun destinataire n'a à refuser un message trop gros.
+     */
+    #[DataProvider('limitedLists')]
+    public function testAListHoldsAtMostTwentyLines(string $type, string $list): void
+    {
+        $example = $this->example($type);
+        $example->$list = array_fill(0, 20, $example->$list[0]);
+        $this->assertAccepted($type, $example);
+
+        $example->$list[] = $example->$list[0];
+
+        self::assertFalse($this->accepts($type, $example), "Le schéma de $type accepte 21 lignes dans « $list ».");
+    }
+
+    /**
+     * @return iterable<string, array{string, string}>
+     */
+    public static function limitedLists(): iterable
+    {
+        yield 'order.placed.v1' => ['order.placed.v1', 'items'];
+        yield 'stock.refused.v1' => ['stock.refused.v1', 'shortages'];
+    }
+
+    /**
      * @return iterable<string, array{string, string, mixed}>
      */
     public static function wrongValues(): iterable

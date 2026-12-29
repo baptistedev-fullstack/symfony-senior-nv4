@@ -284,6 +284,32 @@ final class BrokerTopologyTest extends TestCase
         $this->queue($this->channel($account), $this->createDelayQueue($account, $account))->delete();
     }
 
+    /**
+     * Au-delà de 1 Mio, RabbitMQ refuse le message à la publication : il n'atteint aucun worker.
+     */
+    public function testAMessageLargerThanOneMebibyteIsRefused(): void
+    {
+        $publish = function (int $size): void {
+            $channel = $this->channel('stock');
+            $channel->startTransaction();
+            $this->exchange($channel, 'events_stock')->publish(str_repeat('a', $size), 'stock.unknown.v1');
+            $channel->rollbackTransaction();
+        };
+
+        $publish(1_048_576);
+
+        try {
+            $publish(1_048_577);
+        } catch (\AMQPException $e) {
+            self::assertSame(406, $e->getCode(), $e->getMessage());
+            self::assertStringContainsString('max size', $e->getMessage());
+
+            return;
+        }
+
+        self::fail('Un message de plus de 1 Mio est accepté.');
+    }
+
     public function testAnEventNobodyListensToIsKeptAside(): void
     {
         $first = $this->publish('stock', 'events_stock', 'stock.unknown.v1');

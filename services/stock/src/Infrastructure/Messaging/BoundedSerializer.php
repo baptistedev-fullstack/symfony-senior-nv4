@@ -28,7 +28,8 @@ final readonly class BoundedSerializer implements SerializerInterface
     public const HEADERS = [
         'type' => 100,
         'Content-Type' => 100,
-        'message_id' => 255,
+        // La largeur de la colonne « message_id » de l'inbox.
+        'message_id' => 190,
         'correlation_id' => 255,
         'causation_id' => 255,
         'X-Message-Stamp-'.RedeliveryStamp::class => 1000,
@@ -60,7 +61,11 @@ final readonly class BoundedSerializer implements SerializerInterface
         }
 
         // Sans ce tampon, Symfony recopierait dans la relance tous les en-têtes reçus.
-        return $this->inner->decode(['body' => $body, 'headers' => $headers])->with(new AmqpStamp(attributes: ['headers' => []]));
+        $envelope = $this->inner->decode(['body' => $body, 'headers' => $headers])->with(new AmqpStamp(attributes: ['headers' => []]));
+
+        // Un compte négatif, forgé, donnerait un délai nul : la relance partirait par l'échangeur par défaut, refusé à ce
+        // compte, et le worker s'arrêterait à chaque fois. InteropSerializer l'ôte aussi : on n'en dépend pas.
+        return RedeliveryStamp::getRetryCountFromEnvelope($envelope) < 0 ? $envelope->withoutAll(RedeliveryStamp::class) : $envelope;
     }
 
     public function encode(Envelope $envelope): array
