@@ -3,6 +3,7 @@
 namespace App\Application;
 
 use App\Domain\Payment;
+use App\Domain\PaymentStatus;
 use Psr\Clock\ClockInterface;
 
 /**
@@ -37,7 +38,13 @@ final readonly class SettlePayment
     /** Le délai est peut-être dépassé : c'est l'heure lue sous verrou qui le dit. */
     public function expired(string $orderId): void
     {
-        $this->update($orderId, fn (Payment $payment) => $payment->expire($this->clock->now()));
+        $this->update($orderId, function (Payment $payment): void {
+            $payment->expire($this->clock->now());
+            // Encore ouvert : l'horloge dit que la limite n'est pas passée. Sans autre contrôle, rien ne le fermerait.
+            if (PaymentStatus::Open === $payment->status() && null !== $payment->deadline()) {
+                $this->events->checkDeadlineAgain($payment->orderId, $payment->deadline());
+            }
+        });
     }
 
     public function abandoned(string $orderId): void

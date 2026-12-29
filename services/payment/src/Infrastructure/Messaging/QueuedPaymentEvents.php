@@ -51,6 +51,12 @@ final readonly class QueuedPaymentEvents implements PaymentEvents
         }
     }
 
+    public function checkDeadlineAgain(string $orderId, \DateTimeImmutable $deadline): void
+    {
+        // Au moins une seconde : en retard sur la limite de quelques millisecondes, le worker tournerait en rond.
+        $this->checkAfter($orderId, $deadline, minimum: 1000);
+    }
+
     /** Quand la dernière relance échoue, Messenger envoie l'abandon à la place de la demande. */
     private function askBank(BankMustBeAsked $event): void
     {
@@ -60,15 +66,21 @@ final readonly class QueuedPaymentEvents implements PaymentEvents
         );
     }
 
-    /**
-     * Le client peut payer : le contrôle de la date limite part avec cette annonce, même si la limite est déjà passée.
-     * La seconde de la limite est comprise, d'où la seconde de plus.
-     */
+    /** Le client peut payer : le contrôle de la date limite part avec cette annonce, même si la limite est déjà passée. */
     private function request(PaymentWasRequested $event): void
     {
         $this->eventBus->dispatch(new PaymentRequested($event->orderId, $event->url, $event->deadline));
+        $this->checkAfter($event->orderId, $event->deadline, minimum: 0);
+    }
 
-        $wait = 1000 * ($event->deadline->getTimestamp() + 1) - (int) $this->clock->now()->format('Uv');
-        $this->jobBus->dispatch(new CheckDeadline($event->orderId), [new DelayStamp(max(0, $wait))]);
+    /**
+     * La seconde de la limite est comprise, d'où la seconde de plus.
+     *
+     * @param int $minimum l'attente la plus courte, en millisecondes
+     */
+    private function checkAfter(string $orderId, \DateTimeImmutable $deadline, int $minimum): void
+    {
+        $wait = 1000 * ($deadline->getTimestamp() + 1) - (int) $this->clock->now()->format('Uv');
+        $this->jobBus->dispatch(new CheckDeadline($orderId), [new DelayStamp(max($minimum, $wait))]);
     }
 }

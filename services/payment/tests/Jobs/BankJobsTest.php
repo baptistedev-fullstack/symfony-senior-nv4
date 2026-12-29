@@ -61,6 +61,10 @@ final class BankJobsTest extends KernelTestCase
         self::assertCount(7, self::bank()->requests);
         self::assertEquals(new PaymentState(['asked'], jobs: ['job.abandon_payment.v1']), self::state());
 
+        // Après la dernière relance, l'abandon qui attend porte le nom de la classe AskBank : la renommer le perdrait.
+        preg_match_all('/App(?:\\\\+\w+)+/', (string) self::getContainer()->get(Connection::class)->fetchOne("SELECT headers FROM messenger_messages WHERE queue_name = 'jobs'"), $classes);
+        self::assertContains(AskBank::class, array_map(static fn (string $name): string => (string) preg_replace('/\\\\+/', '\\', $name), $classes[0]));
+
         self::assertSame(1, self::runJobs('jobs'));
         self::assertEquals(new PaymentState(['failed'], ['payment.failed.v1']), self::state());
         self::assertSame(FailureReason::Unreachable, self::ports()->read(self::ORDER)->reason());
@@ -119,15 +123,39 @@ final class BankJobsTest extends KernelTestCase
         self::assertEquals(new PaymentState(['failed'], ['payment.requested.v1', 'payment.failed.v1']), self::state());
     }
 
-    /** Un contrôle fait pendant la seconde de la limite ne ferme rien : le client peut encore payer. */
-    public function testTheDeadlineSecondBelongsToTheCustomer(): void
+    /**
+     * Une horloge qui recule, ou une seconde machine en retard : le contrôle trouve la limite pas encore passée. Il se
+     * reprogramme au lieu de se perdre, et attend au moins une seconde pour ne pas tourner en rond.
+     */
+    #[TestWith(['12:14:00', 61000], 'une minute trop tôt')]
+    #[TestWith(['12:15:00.999', 1000], 'pendant la seconde de la limite')]
+    public function testACheckThatComesTooEarlyIsScheduledAgain(string $early, int $delay): void
     {
         self::askable(self::ORDER);
         self::runJobs('bank_requests');
-        self::mockTime('2026-12-28 12:15:00.999 UTC');
+        self::mockTime("2026-12-28 $early UTC");
+
+        self::runOneJob('jobs');
+
+        self::assertEquals(new PaymentState(['open'], ['payment.requested.v1'], ['job.check_deadline.v1']), self::state());
+        self::assertStringContainsString("{\"delay\":$delay}", (string) self::getContainer()->get(Connection::class)->fetchOne("SELECT replace(headers, chr(92), '') FROM messenger_messages WHERE queue_name = 'jobs'"));
+
+        self::mockTime('2026-12-28 12:15:01 UTC');
         self::runJobs('jobs');
 
-        self::assertSame(['open'], self::state()->payments);
+        self::assertEquals(new PaymentState(['failed'], ['payment.requested.v1', 'payment.failed.v1']), self::state());
+    }
+
+    /** Un paiement déjà décidé ne demande plus de contrôle. */
+    public function testACheckOfADecidedPaymentIsNotScheduledAgain(): void
+    {
+        self::askable(self::ORDER);
+        self::runJobs('bank_requests');
+        self::ports()->settlePayment->received(self::ORDER, 'banque-1', 1600, new \DateTimeImmutable('2026-12-28 12:01:00 UTC'));
+
+        self::assertSame(1, self::runJobs('jobs'));
+
+        self::assertSame([], self::state()->jobs);
     }
 
     #[TestWith([null], 'banque arrêtée')]

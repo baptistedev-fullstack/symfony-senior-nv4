@@ -76,6 +76,29 @@ final class FailureTest extends KernelTestCase
         self::assertEquals($settled, self::state());
     }
 
+    /** L'annonce « à payer » et le contrôle de sa date limite partent ensemble, ou pas du tout. */
+    public function testAFailureWhileOpeningLeavesNeitherEventNorCheck(): void
+    {
+        self::ports()->preparePayment->reservation(self::ORDER);
+        self::emptyQueues();
+        $this->transaction->failuresLeft = 1;
+        $open = fn () => self::ports()->settlePayment->opened(self::ORDER, 'banque-1', 'http://127.0.0.1:8085/payer/banque-1');
+
+        try {
+            $open();
+            self::fail('Panne attendue');
+        } catch (\RuntimeException $failure) {
+            self::assertSame('Panne après l’envoi.', $failure->getMessage());
+        }
+
+        $opened = new PaymentState(['open'], ['payment.requested.v1'], ['job.check_deadline.v1']);
+        self::assertEquals($opened, $this->transaction->stateAtFailure);
+        self::assertEquals(new PaymentState(['asked']), self::state());
+
+        $open();
+        self::assertEquals($opened, self::state());
+    }
+
     /** @param array<string, mixed>|string $body */
     #[TestWith(['order.placed.v1', '{"orderId": "0197a3c2'], 'JSON coupé')]
     #[TestWith(['order.placed.v1', ['orderId' => self::ORDER]], 'propriété absente')]

@@ -91,6 +91,34 @@ final class RealWorkerTest extends RaceTestCase
         self::assertSame($first, $second);
     }
 
+    /** Le même sort pour la file « jobs » : sans son délai de reprise, le travail attendrait une heure. */
+    public function testAWorkerKilledBeforeDecidingGivesItsJobBack(): void
+    {
+        $ports = self::getContainer()->get(Ports::class);
+        $ports->preparePayment->amount(self::ORDER, 1600);
+        $ports->preparePayment->reservation(self::ORDER);
+        $ports->settlePayment->opened(self::ORDER, 'banque-1', 'http://127.0.0.1:8085/payer/banque-1');
+        // La limite est passée, et il ne reste que son contrôle à faire.
+        $this->connection->executeStatement("UPDATE payment SET deadline = '2000-01-01'");
+        $this->connection->executeStatement("DELETE FROM messenger_messages WHERE queue_name <> 'jobs'");
+        $this->connection->executeStatement("UPDATE messenger_messages SET available_at = '2000-01-01'");
+        $this->connection->beginTransaction();
+        $this->connection->executeQuery('SELECT order_id FROM payment FOR UPDATE');
+        $worker = $this->startWorker('jobs');
+        $this->waitForLock();
+        $worker->signal(\SIGKILL);
+        $worker->wait();
+        $this->connection->rollBack();
+
+        $this->takenAgo(50);
+        $this->finish($this->startWorker('jobs', seconds: 1));
+        self::assertSame(['open'], $this->end()->payments);
+        $this->takenAgo(61);
+        $this->finish($this->startWorker('jobs'));
+
+        self::assertEquals(new PaymentState(['failed'], ['payment.failed.v1']), $this->end());
+    }
+
     /** La date limite voyage avec la demande : ni un redémarrage, ni un autre réglage ne la changent. */
     public function testTheSameRequestAfterARestartWithAnotherDelay(): void
     {

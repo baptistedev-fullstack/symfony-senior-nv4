@@ -9,6 +9,9 @@ final class InMemoryPaymentEvents implements PaymentEvents
     /** @var list<object> */
     public array $published = [];
 
+    /** @var list<array{string, \DateTimeImmutable}> les contrôles redemandés */
+    public array $checks = [];
+
     public function __construct(private readonly InMemoryTransaction $transaction)
     {
     }
@@ -18,5 +21,11 @@ final class InMemoryPaymentEvents implements PaymentEvents
         // Le message doit partir dans la transaction qui enregistre le changement.
         $this->transaction->requireOpen('publish');
         array_push($this->published, ...array_values($events));
+    }
+
+    public function checkDeadlineAgain(string $orderId, \DateTimeImmutable $deadline): void
+    {
+        $this->transaction->requireOpen('checkDeadlineAgain');
+        $this->checks[] = [$orderId, $deadline];
     }
 }

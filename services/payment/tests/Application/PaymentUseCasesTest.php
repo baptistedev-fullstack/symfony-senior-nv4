@@ -106,6 +106,8 @@ final class PaymentUseCasesTest extends TestCase
 
         self::assertSame([PaymentStatus::Failed, $reason], [$this->read()->status(), $this->read()->reason()]);
         self::assertEquals([new PaymentFailed('1', $reason)], $this->events->published);
+        // Un paiement décidé ne demande pas d'autre contrôle.
+        self::assertSame([], $this->events->checks);
     }
 
     public function testThePaymentDoesNotExpireBeforeItsTime(): void
@@ -117,6 +119,7 @@ final class PaymentUseCasesTest extends TestCase
         $this->settle->expired('1');
 
         self::assertSame(PaymentStatus::Open, $this->read()->status());
+        self::assertEquals([['1', new \DateTimeImmutable('2026-12-28 12:15:00 UTC')]], $this->events->checks);
     }
 
     /** Chaque décision est prise sous verrou, puis enregistrée et publiée dans la même transaction. */

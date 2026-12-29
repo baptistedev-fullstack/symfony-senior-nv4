@@ -5,8 +5,9 @@ namespace App\Infrastructure\Jobs;
 use Symfony\Component\Messenger\Attribute\AsMessage;
 
 /**
- * Travail interne : reporter ce qu'un webhook annonce. Il en garde le corps entier : si celui-ci est illisible ou
- * contredit ce qu'on sait, la personne qui l'examinera dans « failed » verra tout ce que la banque a dit.
+ * Travail interne : reporter ce qu'un webhook annonce. Il en garde tout le contenu : s'il est illisible ou contredit ce
+ * qu'on sait, la personne qui l'examinera dans « failed » verra ce que la banque a dit. Le JSON est relu puis réécrit :
+ * ce ne sont pas ses octets, et un nombre démesuré y devient 0.
  */
 #[AsMessage(serializedTypeName: 'job.record_bank_answer.v1')]
 final readonly class RecordBankAnswer

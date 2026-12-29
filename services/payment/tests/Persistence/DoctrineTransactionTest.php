@@ -24,7 +24,7 @@ final class DoctrineTransactionTest extends KernelTestCase
 
     /**
      * Un worker traite de nombreux messages dans le même processus : un refus ne doit pas gêner le suivant.
-     * La ligne créée pour lire le paiement disparaît avec le refus.
+     * La ligne que « amount » avait créée disparaît avec le refus.
      */
     public function testTheSameProcessStillSavesAfterARefusal(): void
     {
