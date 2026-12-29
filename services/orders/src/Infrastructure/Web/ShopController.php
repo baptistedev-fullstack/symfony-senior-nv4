@@ -46,13 +46,14 @@ final class ShopController extends AbstractController
         // Les espaces d'un copier-coller, pas les retours à la ligne : ceux-là refusent l'adresse.
         $email = trim(PostedForm::field($request, 'email'), " \t");
 
-        // Un refus réaffiche l'identifiant reçu : après un retour arrière, l'envoi corrigé retrouve la commande passée.
+        // Le « form_id » reçu n'est lu et réaffiché qu'après ce contrôle : un autre site l'aurait choisi, puis le
+        // connaîtrait, et avec lui la commande que la personne enverrait depuis la page réaffichée.
+        if (!$this->isCsrfTokenValid('submit', PostedForm::field($request, '_token'))) {
+            return $this->page(null, $quantities, $email, ['form' => self::UNVERIFIED]);
+        }
+        // Ensuite, un refus le garde : après un retour arrière, l'envoi corrigé retrouve la commande passée.
         $formId = PostedForm::field($request, 'form_id');
         $formId = 1 === preg_match(self::FORM_ID, $formId) ? $formId : null;
-
-        if (!$this->isCsrfTokenValid('submit', PostedForm::field($request, '_token'))) {
-            return $this->page($formId, $quantities, $email, ['form' => self::UNVERIFIED]);
-        }
         if (null === $formId) {
             return $this->page(null, $quantities, $email, ['form' => self::STALE_PAGE]);
         }

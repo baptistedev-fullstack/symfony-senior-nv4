@@ -48,5 +48,9 @@
 
 	root /app/public
 	encode zstd br gzip
+	# Les formulaires sont petits. PHP ne voit pas la taille d'un envoi « multipart » en morceaux : elle est bornée ici.
+	request_body {
+		max_size 16KB
+	}
 	php_server
 }

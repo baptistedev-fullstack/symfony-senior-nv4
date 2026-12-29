@@ -7,6 +7,7 @@ use App\Tests\Support\ShopWebTestCase;
 use Doctrine\DBAL\Connection;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\TestWith;
+use Symfony\Component\DomCrawler\Crawler;
 
 final class ShopPageTest extends ShopWebTestCase
 {
@@ -79,11 +80,43 @@ final class ShopPageTest extends ShopWebTestCase
         self::assertSame(['order.placed.v1', 'order.contact.v1'], $this->state()->outbox);
     }
 
-    public function testAForeignPostKeepsTheFormIdentifierToo(): void
+    /**
+     * Le site piégé choisit un identifiant et la victime renvoie la page affichée : sa commande ne doit pas se ranger
+     * sous cet identifiant, sinon celui qui le connaît la retrouve.
+     */
+    public function testAForeignSiteCannotChooseTheIdentifierOfTheVictimsOrder(): void
     {
-        $this->client->request('POST', '/commander', ['form_id' => self::FORM], server: ['HTTP_ORIGIN' => 'http://pirate.example', 'HTTP_REFERER' => 'http://pirate.example/']);
+        $shown = $this->foreignPost(['email' => 'lea@exemple.fr', 'quantities' => ['TASSE' => '1']]);
+        self::assertNotSame(self::FORM, $shown->filter('input[name="form_id"]')->attr('value'));
 
-        self::assertSelectorExists('input[name="form_id"][value="'.self::FORM.'"]');
+        $this->client->submit($shown->selectButton('Commander')->form());
+        self::assertResponseStatusCodeSame(303);
+        $victim = (string) $this->client->getResponse()->headers->get('Location');
+
+        $this->post('/commander', ['form_id' => self::FORM, 'email' => 'pirate@exemple.fr', 'quantities' => ['TASSE' => '1']]);
+
+        self::assertNotSame($victim, $this->client->getResponse()->headers->get('Location'));
+    }
+
+    public function testAForeignPostWithAUsedIdentifierNeverLeadsToTheOrder(): void
+    {
+        $this->post('/commander', ['form_id' => self::FORM, 'email' => 'lea@exemple.fr', 'quantities' => ['TASSE' => '1']]);
+        self::assertResponseStatusCodeSame(303);
+
+        $shown = $this->foreignPost(['email' => 'lea@exemple.fr', 'quantities' => ['TASSE' => '1']]);
+
+        self::assertResponseStatusCodeSame(422);
+        self::assertFalse($this->client->getResponse()->headers->has('Location'));
+        self::assertNotSame(self::FORM, $shown->filter('input[name="form_id"]')->attr('value'));
+        self::assertStringNotContainsString('C-', (string) $this->client->getResponse()->getContent());
+    }
+
+    /**
+     * @param array<string, mixed> $fields
+     */
+    private function foreignPost(array $fields): Crawler
+    {
+        return $this->client->request('POST', '/commander', ['form_id' => self::FORM, '_token' => 'csrf-token'] + $fields, server: ['HTTP_ORIGIN' => 'http://pirate.example', 'HTTP_REFERER' => 'http://pirate.example/']);
     }
 
     /**
