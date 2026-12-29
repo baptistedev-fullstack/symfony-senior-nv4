@@ -7,6 +7,7 @@ use PHPUnit\Framework\TestCase;
 use Symfony\Component\Messenger\Envelope;
 use Symfony\Component\Messenger\Exception\MessageDecodingFailedException;
 use Symfony\Component\Messenger\Stamp\RedeliveryStamp;
+use Symfony\Component\Messenger\Stamp\TransportMessageIdStamp;
 use Symfony\Component\Messenger\Transport\Serialization\Serializer;
 use Symfony\Component\Messenger\Transport\Serialization\SerializerInterface;
 
@@ -42,5 +43,13 @@ final class SafeSerializerTest extends TestCase
         self::assertSame('Une panne.', $message->getMessage());
         self::assertEquals($received, $message->encodedEnvelope);
         self::assertSame(3, $read->last(RedeliveryStamp::class)?->getRetryCount());
+    }
+
+    /** L'identifiant donné par RabbitMQ peut contenir n'importe quels octets, et « failed » n'en a pas besoin. */
+    public function testTheIdentifierOfRabbitMqIsNotKept(): void
+    {
+        $sent = (new SafeSerializer(Serializer::create()))->encode(new Envelope(new \stdClass(), [new TransportMessageIdStamp("\xFF")]));
+
+        self::assertSame(['type', 'Content-Type'], array_keys($sent['headers'] ?? []));
     }
 }

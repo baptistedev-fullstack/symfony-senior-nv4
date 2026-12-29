@@ -104,6 +104,41 @@ final class ForgedEventsTest extends KernelTestCase
         self::assertInstanceOf(ForgedEvent::class, self::work('orders', limit: 1));
     }
 
+    /**
+     * Symfony ne note pas une erreur déjà notée. Un faux qui apporte la sienne, maquillée, cacherait donc son refus au rejeu.
+     */
+    public function testAForgedErrorCannotHideTheRefusal(): void
+    {
+        $forgery = self::orderPlaced(self::ORDER, ['TASSE' => 2]);
+        self::queue('order.placed.v1', $forgery);
+        $refusal = self::work('payment');
+        self::assertInstanceOf(ForgedEvent::class, $refusal);
+        self::retryFailed();
+
+        $sameError = ['message' => '', 'code' => 0, 'class' => ForgedEvent::class, 'file' => $refusal->getFile(), 'line' => $refusal->getLine(), 'headers' => [], 'previous' => null, 'status' => 500, 'status_text' => '', 'trace' => [], 'trace_as_string' => ''];
+        self::queue('order.placed.v1', $forgery, more: [
+            'X-Message-Stamp-Symfony\Component\Messenger\Stamp\RedeliveryStamp' => '[{"retryCount":0}]',
+            'X-Message-Stamp-Symfony\Component\Messenger\Stamp\ErrorDetailsStamp' => json_encode([['exceptionClass' => \RuntimeException::class, 'exceptionCode' => 0, 'exceptionMessage' => 'Panne banale.', 'flattenException' => $sameError]], \JSON_THROW_ON_ERROR),
+        ]);
+        self::work('payment', comesBack: false);
+        self::assertSame(1, self::state()->failed);
+
+        self::retryFailed();
+
+        self::assertEquals(new StockState(['TASSE' => 5]), self::state());
+    }
+
+    public function testAForgeryCannotPretendToBeSetAsideAlready(): void
+    {
+        self::queue('order.placed.v1', self::orderPlaced(self::ORDER, ['TASSE' => 2]), more: [
+            'X-Message-Stamp-Symfony\Component\Messenger\Stamp\RedeliveryStamp' => '[{"retryCount":0}]',
+            'X-Message-Stamp-Symfony\Component\Messenger\Stamp\SentToFailureTransportStamp' => '[{"originalReceiverName":"incoming"}]',
+        ]);
+
+        self::assertInstanceOf(ForgedEvent::class, self::work('payment', comesBack: false));
+        self::assertEquals(new StockState(['TASSE' => 5], failed: 1), self::state());
+    }
+
     /** Construire un objet peut déjà avoir un effet, et l'auteur n'est contrôlé qu'après. */
     public function testAClassNameBuildsNothing(): void
     {

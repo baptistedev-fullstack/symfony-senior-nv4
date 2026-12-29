@@ -50,7 +50,6 @@ final class RefuseForgedEvent implements MiddlewareInterface
         $author = $delivery?->getUserId();
         $message = $envelope->getMessage();
         $type = $message instanceof MessageDecodingFailedException ? $message->encodedEnvelope['headers']['type'] ?? '' : self::typeOf($message);
-        $type = \is_string($type) ? $type : '';
 
         // Refusé par défaut, même illisible : la relance, faite sous le nom de ce service, pourrait le rendre lisible.
         if (null === $author || $author !== (self::OWNERS[strstr($type, '.', true)] ?? null)) {
