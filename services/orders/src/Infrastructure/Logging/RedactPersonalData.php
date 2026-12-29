@@ -14,6 +14,15 @@ use Symfony\Component\HttpKernel\Exception\HttpExceptionInterface;
 #[AsMonologProcessor]
 final readonly class RedactPersonalData
 {
+    /** Un texte plus long est coupé, puis masqué. */
+    private const LIMIT = 8192;
+
+    /** Une adresse peut être encodée plusieurs fois ; au-delà, on renonce à la lire. */
+    private const DECODINGS = 5;
+
+    /** Ce qui ne peut pas être masqué à coup sûr n'est pas écrit. */
+    private const MASKED = '(masqué)';
+
     private const MASKS = [
         // La suite d'une erreur de PostgreSQL recopie des lignes, parfois coupées : ce qui reste d'un email ou d'une
         // référence ne se reconnaît plus. Tout est ôté.
@@ -21,7 +30,8 @@ final readonly class RedactPersonalData
         '/C-[0-9A-Z]{16}/i' => 'C-…',
         // Ce qui suit « commande/ », quelle qu'en soit l'écriture.
         '#(commande/)[^/\s"\'?\#]+#i' => '$1…',
-        '/[^\s"\'<>(){}\[\],;:=\/\\\\?&]+@[\w-]+(\.[\w-]+)+/u' => '(email)',
+        // Avant l'arobase, tous les caractères que la page accepte ; après, un nom de domaine ou une adresse IP.
+        '/[\p{L}\p{N}!#$%&\'*+\/=?^_`{|}~.-]++@(?:[\p{L}\p{N}_-]++(?:\.[\p{L}\p{N}_-]++)+|\[[^\]\s]*\])/u' => '(email)',
     ];
 
     public function __invoke(LogRecord $record): LogRecord
@@ -62,21 +72,50 @@ final readonly class RedactPersonalData
 
     private static function redact(string $text): string
     {
-        // Le routeur décode l'adresse : « C%2D… » ouvre la commande comme « C-… ». On masque donc le texte décodé,
-        // autant de fois qu'il peut l'être.
-        $decoded = $text;
-        do {
-            $previous = $decoded;
-            $decoded = rawurldecode($previous);
-        } while ($decoded !== $previous);
+        $cut = self::cut($text);
+        if (null === $cut) {
+            return self::MASKED;
+        }
+
+        // Le routeur décode l'adresse : « C%2D… » ouvre la commande comme « C-… ». On masque donc le texte décodé.
+        $decoded = $cut;
+        for ($i = 0; $i < self::DECODINGS; ++$i) {
+            $decoded = rawurldecode($decoded);
+        }
+        if (rawurldecode($decoded) !== $decoded) {
+            return self::MASKED;
+        }
 
         $masked = mb_scrub($decoded);
         $total = 0;
         foreach (self::MASKS as $pattern => $replacement) {
-            $masked = (string) preg_replace($pattern, $replacement, $masked, -1, $count);
+            $masked = preg_replace($pattern, $replacement, $masked, -1, $count);
+            // PCRE a abandonné : ce qui reste n'est pas sûr.
+            if (null === $masked) {
+                return self::MASKED;
+            }
             $total += $count;
         }
 
-        return 0 === $total ? $text : $masked;
+        return 0 === $total ? $cut : $masked;
+    }
+
+    /**
+     * Coupe entre deux mots : la moitié d'un email ou d'une référence ne serait plus reconnue.
+     *
+     * @return ?string rien si le premier mot dépasse déjà la limite
+     */
+    private static function cut(string $text): ?string
+    {
+        if (\strlen($text) <= self::LIMIT) {
+            return $text;
+        }
+
+        $end = self::LIMIT;
+        while ($end > 0 && !ctype_space($text[$end - 1])) {
+            --$end;
+        }
+
+        return 0 === $end ? null : substr($text, 0, $end).'… (coupé)';
     }
 }

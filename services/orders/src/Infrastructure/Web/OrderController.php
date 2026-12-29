@@ -13,7 +13,6 @@ use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\Routing\Attribute\Route;
-use Symfony\Component\Routing\Generator\UrlGeneratorInterface;
 
 /**
  * La page d'une commande : connaître sa référence suffit pour la voir et l'annuler.
@@ -70,12 +69,12 @@ final class OrderController extends AbstractController
         $payment = $order->paymentRequest();
         // La limite comprise. Au-delà, l'échec n'est pas encore annoncé : plus de lien, mais pas encore de refus.
         $expired = null !== $payment && $now > $payment->deadline;
-        $returnUrl = $this->generateUrl('app_order', ['reference' => $order->reference], UrlGeneratorInterface::ABSOLUTE_URL);
+        $returnPath = $this->generateUrl('app_order', ['reference' => $order->reference]);
 
         $response = $this->render('order.html.twig', [
             'order' => $order,
             'expired' => $expired,
-            'pay_url' => null === $payment || $expired ? null : $this->bank->to($payment->url, $returnUrl),
+            'pay_url' => null === $payment || $expired ? null : $this->bank->to($payment->url, $returnPath),
             'cancellable' => $order->canBeCancelled($now),
             'error' => $error,
         ], new Response(status: $status));

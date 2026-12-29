@@ -3,6 +3,11 @@
 	# Pas d'API pour changer la configuration à chaud.
 	admin off
 
+	# Une adresse ou des en-têtes démesurés sont refusés (431) avant PHP et avant les journaux.
+	servers {
+		max_header_size 16KB
+	}
+
 	# L'adresse d'une commande donne accès à la commande : elle ne va dans aucun journal, et les en-têtes non plus,
 	# car « Commander » y répond par cette adresse et « Referer » la répète.
 	# De l'adresse demandée, on ne garde que les débuts connus : quelle qu'en soit l'écriture, la suite disparaît.

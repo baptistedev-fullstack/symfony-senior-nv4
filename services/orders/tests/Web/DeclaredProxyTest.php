@@ -29,6 +29,13 @@ final class DeclaredProxyTest extends ShopWebTestCase
         Request::setTrustedProxies([], 0);
     }
 
+    public function testAFormSentInHttpsIsAccepted(): void
+    {
+        $this->client->request('POST', '/commander', self::FIELDS, server: self::HTTPS + ['HTTP_HOST' => 'localhost', 'HTTP_X_FORWARDED_HOST' => 'pirate.example', 'HTTP_ORIGIN' => 'https://localhost']);
+
+        self::assertResponseStatusCodeSame(303);
+    }
+
     public function testAForeignHostCannotHideBehindXForwardedHost(): void
     {
         $server = self::HTTPS + ['HTTP_HOST' => 'pirate.example', 'HTTP_X_FORWARDED_HOST' => 'localhost'];
@@ -38,19 +45,5 @@ final class DeclaredProxyTest extends ShopWebTestCase
 
         $this->client->request('GET', '/', server: $server);
         self::assertResponseStatusCodeSame(400);
-    }
-
-    /** L'adresse de retour du lien « Payer » est celle que le navigateur connaît : en HTTPS, et jamais l'hôte annoncé. */
-    public function testTheReturnAddressFollowsTheProxyButNotItsHost(): void
-    {
-        $server = self::HTTPS + ['HTTP_HOST' => 'localhost', 'HTTP_X_FORWARDED_HOST' => 'pirate.example', 'HTTP_ORIGIN' => 'https://localhost'];
-        $this->client->request('POST', '/commander', self::FIELDS, server: $server);
-        self::assertResponseStatusCodeSame(303);
-        $address = (string) $this->client->getResponse()->headers->get('Location');
-        self::ports()->followOrder->paymentRequested(self::order($address)->id, 'http://127.0.0.1:8085/payer/1', new \DateTimeImmutable('2026-12-28 11:45:00 UTC'));
-
-        $this->client->request('GET', $address, server: $server);
-
-        self::assertStringEndsWith('?retour='.rawurlencode('https://localhost'.$address), (string) $this->client->getCrawler()->selectLink('Payer')->attr('href'));
     }
 }

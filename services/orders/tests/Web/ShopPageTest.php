@@ -63,6 +63,55 @@ final class ShopPageTest extends ShopWebTestCase
         self::assertCount(2, $this->state()->outbox);
     }
 
+    /** Commander, revenir en arrière, se tromper dans l'email, corriger : toujours la même commande. */
+    public function testAMistakeAfterGoingBackStillShowsTheSameOrder(): void
+    {
+        $form = $this->client->request('GET', '/')->selectButton('Commander')->form(['quantities[TASSE]' => '2', 'email' => 'lea@exemple.fr']);
+        $this->client->submit($form);
+        $first = (string) $this->client->getResponse()->headers->get('Location');
+
+        $form['email'] = 'lea@exemple';
+        $refused = $this->client->submit($form);
+        self::assertResponseStatusCodeSame(422);
+        $this->client->submit($refused->selectButton('Commander')->form(['email' => 'lea@exemple.fr']));
+
+        self::assertResponseRedirects($first, 303);
+        self::assertSame(['order.placed.v1', 'order.contact.v1'], $this->state()->outbox);
+    }
+
+    public function testAForeignPostKeepsTheFormIdentifierToo(): void
+    {
+        $this->client->request('POST', '/commander', ['form_id' => self::FORM], server: ['HTTP_ORIGIN' => 'http://pirate.example', 'HTTP_REFERER' => 'http://pirate.example/']);
+
+        self::assertSelectorExists('input[name="form_id"][value="'.self::FORM.'"]');
+    }
+
+    /**
+     * PHP ne lit que les 1000 premiers champs : le début d'un tel envoi passerait pour une commande.
+     */
+    public function testAFormWithTooManyFieldsIsRefused(): void
+    {
+        $this->post('/commander', ['form_id' => self::FORM, 'email' => 'lea@exemple.fr', 'quantities' => ['TASSE' => '1'], 'more' => array_fill(0, 60, 'x')]);
+
+        self::assertResponseStatusCodeSame(400);
+        self::assertSame([], $this->state()->orders);
+    }
+
+    /**
+     * Annoncée ou non, la taille d'un envoi est bornée.
+     *
+     * @param array<string, string> $server
+     */
+    #[TestWith([['CONTENT_LENGTH' => '16385'], null])]
+    #[TestWith([[], 16385])]
+    public function testATooBigFormIsRefused(array $server, ?int $length): void
+    {
+        $this->client->request('POST', '/commander', ['form_id' => self::FORM, 'email' => 'lea@exemple.fr', 'quantities' => ['TASSE' => '1'], '_token' => 'csrf-token'], server: $server + self::SAME_SITE, content: null === $length ? null : str_repeat('a', $length));
+
+        self::assertResponseStatusCodeSame(413);
+        self::assertSame([], $this->state()->orders);
+    }
+
     /**
      * @return iterable<string, array{array<string, mixed>, string}>
      */
@@ -103,8 +152,13 @@ final class ShopPageTest extends ShopWebTestCase
         $typed = \is_array($fields['quantities'] ?? null) ? ($fields['quantities']['TASSE'] ?? '') : '';
         self::assertSame(\is_string($typed) ? mb_scrub($typed) : '', $crawler->filter('#quantity-TASSE')->attr('value'));
         self::assertSame(\is_string($fields['email'] ?? null) ? $fields['email'] : '', $crawler->filter('#email')->attr('value'));
-        // Un nouvel envoi de cette page peut réussir.
-        self::assertNotSame($fields['form_id'] ?? null, $crawler->filter('input[name="form_id"]')->attr('value'));
+        // Un identifiant bien formé est gardé ; sinon le serveur en crée un, et un nouvel envoi peut réussir.
+        $shown = (string) $crawler->filter('input[name="form_id"]')->attr('value');
+        if (self::FORM === ($fields['form_id'] ?? null)) {
+            self::assertSame(self::FORM, $shown);
+        } else {
+            self::assertMatchesRegularExpression('/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/', $shown);
+        }
     }
 
     public function testAnErrorIsTiedToTheFieldToCorrect(): void

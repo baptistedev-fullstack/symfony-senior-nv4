@@ -12,8 +12,11 @@ final readonly class BankLink
     /** « http://hôte:port/ », avec sa barre finale. */
     private string $origin;
 
-    public function __construct(#[Autowire(env: 'BANK_PUBLIC_URL')] string $bankUrl)
-    {
+    public function __construct(
+        #[Autowire(env: 'BANK_PUBLIC_URL')] string $bankUrl,
+        // La banque ne renvoie qu'à cette adresse : l'hôte par lequel la personne est entrée peut en différer.
+        #[Autowire(env: 'DEFAULT_URI')] private string $shopUrl,
+    ) {
         $parts = parse_url($bankUrl);
         if (!isset($parts['scheme'], $parts['host']) || !\in_array($parts['scheme'], ['http', 'https'], true)) {
             throw new \InvalidArgumentException('BANK_PUBLIC_URL doit être une adresse HTTP.');
@@ -22,9 +25,9 @@ final readonly class BankLink
     }
 
     /**
-     * @param string $returnUrl la page de la commande, où la banque renvoie la personne
+     * @param string $returnPath la page de la commande, où la banque renvoie la personne
      */
-    public function to(string $paymentUrl, string $returnUrl): ?string
+    public function to(string $paymentUrl, string $returnPath): ?string
     {
         // La barre qui suit l'origine ferme le nom d'hôte : sans elle, « …:8085.exemple.fr » et « …:8085@exemple.fr »
         // commenceraient comme l'adresse de la banque.
@@ -32,6 +35,6 @@ final readonly class BankLink
             return null;
         }
 
-        return $paymentUrl.(str_contains($paymentUrl, '?') ? '&' : '?').'retour='.rawurlencode($returnUrl);
+        return $paymentUrl.(str_contains($paymentUrl, '?') ? '&' : '?').'retour='.rawurlencode(rtrim($this->shopUrl, '/').$returnPath);
     }
 }

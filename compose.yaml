@@ -132,7 +132,7 @@ services:
       DATABASE_URL: "postgresql://orders:${ORDERS_DB_PASSWORD:-orders-db-dev}@postgres:5432/orders?serverVersion=16&charset=utf8"
       MESSENGER_AMQP_DSN: "amqp://orders:${ORDERS_AMQP_PASSWORD:-orders-amqp-dev}@rabbitmq:5672/%2f"
       # L'adresse de la boutique et celle de la banque, telles que le navigateur les voit.
-      DEFAULT_URI: "http://127.0.0.1:${ORDERS_PORT:-8084}"
+      DEFAULT_URI: "${SHOP_PUBLIC_URL:-http://127.0.0.1:${ORDERS_PORT:-8084}}"
       BANK_PUBLIC_URL: "${BANK_PUBLIC_URL:-http://127.0.0.1:8085}"
     volumes:
       - ./services/orders:/app

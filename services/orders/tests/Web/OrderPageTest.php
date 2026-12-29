@@ -79,14 +79,24 @@ final class OrderPageTest extends ShopWebTestCase
     {
         $address = $this->askedToPay(self::BANK.'/payer/1');
 
-        self::assertSame(self::BANK.'/payer/1?retour='.rawurlencode('http://localhost'.$address), $this->client->getCrawler()->selectLink('Payer')->attr('href'));
+        self::assertSame(self::BANK.'/payer/1?retour='.rawurlencode('http://127.0.0.1:8084'.$address), $this->client->getCrawler()->selectLink('Payer')->attr('href'));
+    }
+
+    /** La banque ne renvoie qu'à l'adresse publique : quel que soit l'hôte par lequel la personne est entrée. */
+    public function testTheReturnAddressIsThePublicOneHoweverOneCameIn(): void
+    {
+        $address = $this->askedToPay(self::BANK.'/payer/1');
+        $this->client->request('GET', $address, server: ['HTTP_HOST' => 'localhost:8084']);
+
+        $link = (string) $this->client->getCrawler()->selectLink('Payer')->attr('href');
+        self::assertStringEndsWith('?retour='.rawurlencode('http://127.0.0.1:8084'.$address), $link);
     }
 
     public function testAQueryAlreadyInTheAddressIsKept(): void
     {
         $address = $this->askedToPay(self::BANK.'/payer?id=1');
 
-        self::assertSame(self::BANK.'/payer?id=1&retour='.rawurlencode('http://localhost'.$address), $this->client->getCrawler()->selectLink('Payer')->attr('href'));
+        self::assertSame(self::BANK.'/payer?id=1&retour='.rawurlencode('http://127.0.0.1:8084'.$address), $this->client->getCrawler()->selectLink('Payer')->attr('href'));
     }
 
     public function testAfterTheDeadlineThePayLinkIsGone(): void
@@ -163,6 +173,7 @@ final class OrderPageTest extends ShopWebTestCase
         $this->post($address.'/annuler');
         self::assertResponseStatusCodeSame(409);
         self::assertStringContainsString('Seule une commande confirmée s’annule.', $this->page());
+        $this->assertNotKept();
         self::assertStringContainsString('vérification du stock', $this->page());
 
         self::ports()->followOrder->paid(self::order($address)->id);
@@ -211,6 +222,25 @@ final class OrderPageTest extends ShopWebTestCase
 
         $this->post('/commande/'.$reference.'/annuler');
         self::assertResponseStatusCodeSame(404);
+    }
+
+    /** Une page refusée montre aussi la commande : mêmes en-têtes. */
+    private function assertNotKept(): void
+    {
+        $headers = $this->client->getResponse()->headers;
+        self::assertTrue($headers->hasCacheControlDirective('no-store'));
+        self::assertSame('noindex', $headers->get('X-Robots-Tag'));
+        self::assertSame('same-origin', $headers->get('Referrer-Policy'));
+    }
+
+    public function testARefusedCancellationIsNotCachedEither(): void
+    {
+        $address = $this->orderedAddress();
+
+        $this->client->request('POST', $address.'/annuler', ['_token' => 'csrf-token'], server: ['HTTP_ORIGIN' => 'http://pirate.example', 'HTTP_REFERER' => 'http://pirate.example/']);
+
+        self::assertResponseStatusCodeSame(422);
+        $this->assertNotKept();
     }
 
     private function askedToPay(string $url): string

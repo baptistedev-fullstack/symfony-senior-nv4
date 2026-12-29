@@ -46,21 +46,24 @@ final class ShopController extends AbstractController
         // Les espaces d'un copier-coller, pas les retours à la ligne : ceux-là refusent l'adresse.
         $email = trim(PostedForm::field($request, 'email'), " \t");
 
-        if (!$this->isCsrfTokenValid('submit', PostedForm::field($request, '_token'))) {
-            return $this->page($quantities, $email, ['form' => self::UNVERIFIED]);
-        }
+        // Un refus réaffiche l'identifiant reçu : après un retour arrière, l'envoi corrigé retrouve la commande passée.
         $formId = PostedForm::field($request, 'form_id');
-        if (1 !== preg_match(self::FORM_ID, $formId)) {
-            return $this->page($quantities, $email, ['form' => self::STALE_PAGE]);
+        $formId = 1 === preg_match(self::FORM_ID, $formId) ? $formId : null;
+
+        if (!$this->isCsrfTokenValid('submit', PostedForm::field($request, '_token'))) {
+            return $this->page($formId, $quantities, $email, ['form' => self::UNVERIFIED]);
+        }
+        if (null === $formId) {
+            return $this->page(null, $quantities, $email, ['form' => self::STALE_PAGE]);
         }
         if (!self::isEmail($email)) {
-            return $this->page($quantities, $email, ['email' => self::BAD_EMAIL]);
+            return $this->page($formId, $quantities, $email, ['email' => self::BAD_EMAIL]);
         }
 
         try {
             $order = ($this->placeOrder)($formId, array_map(self::asNumber(...), $quantities), $email);
         } catch (Refusal $refusal) {
-            return $this->page($quantities, $email, ['quantities' => RefusalMessages::for($refusal)], self::fieldsToCorrect($refusal, $quantities));
+            return $this->page($formId, $quantities, $email, ['quantities' => RefusalMessages::for($refusal)], self::fieldsToCorrect($refusal, $quantities));
         }
 
         return $this->redirectToRoute('app_order', ['reference' => $order->reference], Response::HTTP_SEE_OTHER);
@@ -109,18 +112,19 @@ final class ShopController extends AbstractController
      * La page n'est pas en « no-store » : au retour arrière, le navigateur remontre le même formulaire, avec le même
      * identifiant, et un nouveau clic mène à la commande déjà passée.
      *
+     * @param ?string                                                   $formId     celui à garder, sinon un nouveau
      * @param array<array-key, mixed>                                   $quantities ce qui a été tapé
      * @param array{form?: string, email?: string, quantities?: string} $errors
      * @param list<string>                                              $invalid
      */
-    private function page(array $quantities = [], string $email = '', array $errors = [], array $invalid = []): Response
+    private function page(?string $formId = null, array $quantities = [], string $email = '', array $errors = [], array $invalid = []): Response
     {
         // Twig refuse ce qui n'est pas de l'UTF-8.
         $typed = array_map(static fn (mixed $value): string => \is_string($value) ? mb_scrub($value) : '', $quantities);
 
         return $this->render('shop.html.twig', [
             'products' => Shop::products(),
-            'form_id' => Uuid::v4()->toRfc4122(),
+            'form_id' => $formId ?? Uuid::v4()->toRfc4122(),
             'quantities' => $typed,
             'email' => mb_scrub($email),
             'errors' => $errors,
