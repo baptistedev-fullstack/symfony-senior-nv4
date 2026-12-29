@@ -40,6 +40,7 @@ final readonly class OrderMailer
         $context = [
             'subject' => $subject,
             'sentence' => self::sentence($fact, $reference),
+            'reference' => $reference,
             'link' => $this->shopUrl.'/commande/'.$reference,
         ];
 

@@ -55,7 +55,9 @@ final class EmailTest extends KernelTestCase
         self::assertStringContainsString('Voir la commande : '.self::LINK, $text);
 
         $html = (string) $email->getHtmlBody();
-        self::assertStringContainsString($sentence, html_entity_decode($html));
+        self::assertStringContainsString($sentence, html_entity_decode(strip_tags($html)));
+        // Sur un petit écran, la référence passe entière à la ligne : elle se recopie.
+        self::assertStringContainsString('<span style="white-space: nowrap;">'.Events::REFERENCE.'</span>', $html);
         self::assertStringContainsString('href="'.self::LINK.'"', $html);
         self::assertStringContainsString('<html lang="fr">', $html);
         self::assertStringContainsString('name="viewport"', $html);

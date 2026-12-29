@@ -42,18 +42,17 @@ final class ForgetCustomersTest extends KernelTestCase
         self::assertStringContainsString('camille', $this->everything());
 
         self::mockTime('+31 days');
-        self::assertSame('1 client oublié, 2 messages retirés de « failed ».', $this->forget());
+        self::assertSame('1 client oublié, 3 messages retirés de « failed ».', $this->forget());
 
         $left = $this->everything();
         self::assertStringNotContainsString('camille', $left);
         self::assertStringNotContainsString(base64_encode('camille'), $left);
         self::assertStringNotContainsString(Events::REFERENCE, $left);
-        // Les faits restent, et l'annulation en attente aussi : elle ne porte que la commande.
+        // Les faits restent.
         self::assertSame('{"confirmed":{"cents":7600,"sent":true},"cancelled":{"sent":false}}', str_replace(' ', '', (string) $this->connection->fetchOne('SELECT facts FROM customer')));
-        self::assertSame(1, self::failedCount());
+        self::assertSame(0, self::failedCount());
 
-        // Rejouer n'envoie rien et ne recrée pas l'adresse.
-        self::retryFailed();
+        // Un message tardif n'envoie rien et ne recrée pas l'adresse.
         self::receive(...Events::refunded());
         self::receive(...Events::contact());
         self::assertSame(['Commande confirmée'], self::mail()->subjects());
@@ -105,6 +104,60 @@ final class ForgetCustomersTest extends KernelTestCase
         $this->forget();
 
         self::assertSame(0, self::failedCount());
+    }
+
+    /** L'erreur gardée avec un message, quel que soit son type, peut recopier une ligne de la base. */
+    public function testAnOldFailureIsRemovedWhateverItsType(): void
+    {
+        self::receive(...Events::contact());
+        self::mail()->failures = 12;
+        self::receive(...Events::confirmed());
+        self::mockTime('+20 days');
+        self::receive('payment.refunded.v1', ['orderId' => self::OTHER, 'amountCents' => 0]);
+        self::assertSame(2, self::failedCount());
+
+        self::mockTime('+11 days');
+        self::assertSame('1 client oublié, 1 message retiré de « failed ».', $this->forget());
+
+        self::assertStringContainsString('payment.refunded.v1', (string) $this->connection->fetchOne("SELECT headers FROM messenger_messages WHERE queue_name = 'failed'"));
+    }
+
+    /** Une ligne que le domaine refuse, ou que Doctrine ne sait pas lire, n'empêche pas d'oublier les autres. */
+    #[TestWith(['{"inconnu":{"sent":false}}'])]
+    #[TestWith(['"du texte"'])]
+    public function testACorruptedRowDoesNotStopTheOthers(string $facts): void
+    {
+        $corrupted = '00000000-5d4e-7b1f-8a60-3c9d2e7f4b15';
+        self::receive(...Events::contact(orderId: $corrupted));
+        $this->connection->executeStatement('UPDATE customer SET facts = ?', [$facts]);
+        self::receive(...Events::contact());
+        self::receive('order.contact.v1', ['orderId' => self::OTHER, 'reference' => 'C-../x', 'email' => Events::EMAIL]);
+        self::mockTime('+31 days');
+
+        $command = $this->command();
+
+        self::assertSame(Command::FAILURE, $command->execute([]));
+        self::assertStringContainsString($corrupted, $command->getDisplay());
+        self::assertStringNotContainsString('camille', $command->getDisplay());
+        self::assertSame([$corrupted], $this->connection->fetchFirstColumn('SELECT order_id FROM customer WHERE NOT forgotten'));
+        self::assertSame(0, self::failedCount());
+    }
+
+    /** Après une longue panne, « failed » peut être plus grand que la mémoire. */
+    public function testFailedMessagesAreReadOneAtATime(): void
+    {
+        $this->connection->executeStatement(<<<'SQL'
+            INSERT INTO messenger_messages (body, headers, queue_name, created_at, available_at)
+            SELECT rpad('{', 60000, 'x'), '{"type":"order.contact.v1"}', 'failed', now(), now() FROM generate_series(1, 400)
+            SQL);
+        self::mockTime('+31 days');
+        $command = $this->command();
+
+        memory_reset_peak_usage();
+        $before = memory_get_usage();
+        $command->execute([]);
+
+        self::assertLessThan(8_000_000, memory_get_peak_usage() - $before);
     }
 
     #[TestWith(['1'])]

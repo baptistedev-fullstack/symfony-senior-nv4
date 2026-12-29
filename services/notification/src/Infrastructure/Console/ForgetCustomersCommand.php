@@ -13,7 +13,6 @@ use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Style\SymfonyStyle;
 use Symfony\Component\DependencyInjection\Attribute\Autowire;
 use Symfony\Component\Messenger\Envelope;
-use Symfony\Component\Messenger\Exception\MessageDecodingFailedException;
 use Symfony\Component\Messenger\Stamp\RedeliveryStamp;
 use Symfony\Component\Messenger\Transport\Receiver\ListableReceiverInterface;
 
@@ -48,38 +47,49 @@ final readonly class ForgetCustomersCommand
         }
         $limit = $this->clock->now()->modify("-$days days");
 
-        $orders = $this->customers->receivedBefore($limit);
-        foreach ($orders as $orderId) {
-            $this->customers->change($orderId, static fn (Customer $customer) => $customer->forget());
+        $forgotten = 0;
+        $refused = [];
+        foreach ($this->customers->receivedBefore($limit) as $orderId) {
+            try {
+                $this->customers->change($orderId, static fn (Customer $customer) => $customer->forget());
+                ++$forgotten;
+            } catch (\Throwable $error) {
+                // Une ligne abîmée ne doit pas garder l'adresse des autres clients.
+                $refused[] = $orderId.' : '.$error::class;
+            }
         }
         $removed = $this->cleanFailed($limit);
 
-        $forgotten = \count($orders);
-        $io->success(\sprintf(
+        $summary = \sprintf(
             '%d client%s, %d message%s de « failed ».',
             $forgotten, $forgotten > 1 ? 's oubliés' : ' oublié', $removed, $removed > 1 ? 's retirés' : ' retiré',
-        ));
+        );
+        if ([] !== $refused) {
+            // Sans le message de l'erreur, qui pourrait citer l'adresse.
+            $io->error([$summary, 'À corriger à la main, l\'adresse y est encore :', ...$refused]);
+
+            return Command::FAILURE;
+        }
+        $io->success($summary);
 
         return Command::SUCCESS;
     }
 
     /**
-     * Un « order.contact » porte l'adresse, et un message illisible peut la citer. Les autres ne portent que la commande,
-     * et les erreurs gardées avec eux ne recopient pas l'adresse : ils restent, et se rejouent sans rien envoyer.
+     * Un « order.contact » porte l'adresse. Les autres ne portent que la commande, mais l'erreur gardée avec eux peut
+     * recopier une ligne de la base : passé le délai, aucun ne reste.
      */
     private function cleanFailed(\DateTimeImmutable $limit): int
     {
         $removed = 0;
-        // Pas all() : il cache un message qu'un rejeu manqué a remis à plus tard. find() les voit tous.
-        $ids = $this->connection->fetchFirstColumn("SELECT id FROM messenger_messages WHERE queue_name = 'failed'");
-        foreach (array_filter(array_map($this->failed->find(...), $ids)) as $envelope) {
+        // Pas all() : il cache un message qu'un rejeu manqué a remis à plus tard. find() les voit tous, un à la fois.
+        foreach ($this->connection->fetchFirstColumn("SELECT id FROM messenger_messages WHERE queue_name = 'failed'") as $id) {
+            $envelope = $this->failed->find($id);
+            if (null === $envelope) {
+                continue;
+            }
             $message = $envelope->getMessage();
-            $forget = match (true) {
-                $message instanceof OrderContact => $this->customers->isForgotten($message->orderId) || $this->failedSince($envelope) < $limit,
-                $message instanceof MessageDecodingFailedException => $this->failedSince($envelope) < $limit,
-                default => false,
-            };
-            if ($forget) {
+            if ($this->failedSince($envelope) < $limit || ($message instanceof OrderContact && $this->customers->isForgotten($message->orderId))) {
                 $this->failed->reject($envelope);
                 ++$removed;
             }
