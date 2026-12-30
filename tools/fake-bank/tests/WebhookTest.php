@@ -9,7 +9,10 @@ use Doctrine\DBAL\Connection;
 use Monolog\Handler\TestHandler;
 use Monolog\LogRecord;
 use PHPUnit\Framework\Attributes\TestWith;
+use Symfony\Bundle\FrameworkBundle\Console\Application;
 use Symfony\Component\Clock\Clock;
+use Symfony\Component\Console\Output\OutputInterface;
+use Symfony\Component\Console\Tester\CommandTester;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\Process\Process;
 use Symfony\Component\RemoteEvent\RemoteEvent;
@@ -262,6 +265,20 @@ final class WebhookTest extends BankWebTestCase
         self::assertCount(2, $received);
         self::assertSame($received[0]['headers']['webhook-id'], $received[1]['headers']['webhook-id']);
         self::assertNotNull($this->webhooks()[0]['delivered_at']);
+    }
+
+    public function testOnePassOfTheWorkerCollectsThenSends(): void
+    {
+        $this->receiver = new Receiver(['204']);
+        $this->decide($this->openPayment(), 'late');
+        self::mockTime('2026-12-29 11:15:05 UTC');
+
+        $worker = new CommandTester(new Application(self::$kernel ?? throw new \LogicException())->find('app:bank:run'));
+        self::assertSame(0, $worker->execute(['--time-limit' => '1'], ['verbosity' => OutputInterface::VERBOSITY_VERBOSE]));
+
+        self::assertSame("Banque démarrée.\nBanque arrêtée.\n", $worker->getDisplay());
+        self::assertSame('payment.paid', self::parse($this->receiver->received()[0])->getName());
+        self::assertCount(1, $this->receiver->received());
     }
 
     public function testTheWorkerStopsCleanlyWhenAsked(): void
