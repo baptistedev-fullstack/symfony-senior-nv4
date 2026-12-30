@@ -109,7 +109,8 @@ services:
     restart: unless-stopped
     stop_grace_period: 60s
     healthcheck:
-      test: ["CMD", "rabbitmq-diagnostics", "-q", "check_port_connectivity"]
+      # Jamais avant le serveur : lancé par root, « rabbitmq-diagnostics » créerait un cookie que RabbitMQ ne peut pas lire.
+      test: ["CMD-SHELL", "[ -s /var/lib/rabbitmq/.erlang.cookie ] && rabbitmq-diagnostics -q check_port_connectivity"]
       interval: 30s
       timeout: 10s
       start_period: 60s

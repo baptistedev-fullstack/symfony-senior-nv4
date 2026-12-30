@@ -3,6 +3,7 @@
 namespace App\Tests;
 
 use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Process\Process;
 use Symfony\Component\Yaml\Yaml;
@@ -25,6 +26,19 @@ final class ProductionSetupTest extends TestCase
         'notification' => ['MAILER_DSN', 'SHOP_PUBLIC_URL'],
         'fake-bank' => ['DEFAULT_URI', 'BANK_PUBLIC_URL', 'BANK_INTERNAL_URL', 'SHOP_PUBLIC_URL', 'PAYMENT_WEBHOOK_URL'],
     ];
+
+    /**
+     * Le contrôle de santé est lancé par root. Passé avant le serveur, sur une machine lente, « rabbitmq-diagnostics » créait
+     * lui-même le cookie d'Erlang : RabbitMQ ne pouvait plus le lire, et mourait à son premier démarrage.
+     */
+    #[TestWith(['/compose.yaml'])]
+    #[TestWith(['/compose.prod.yaml'])]
+    public function testTheHealthCheckOfRabbitMqWaitsForTheCookieOfTheServer(string $file): void
+    {
+        $test = Yaml::parseFile($file, Yaml::PARSE_CUSTOM_TAGS)['services']['rabbitmq']['healthcheck']['test'];
+
+        self::assertSame(['CMD-SHELL', '[ -s /var/lib/rabbitmq/.erlang.cookie ] && rabbitmq-diagnostics -q check_port_connectivity'], $test);
+    }
 
     /** @return list<string> */
     private static function secrets(): array
