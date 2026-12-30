@@ -3,12 +3,23 @@
 # sans Tempo. Cherche enfin un email ou une référence dans tous les journaux. Environ huit minutes.
 source "$(dirname "${BASH_SOURCE[0]}")/commun.sh" ensemble 8284
 
+# Un conteneur neuf charge tout son code au premier appel. Sur une machine chargée, le premier webhook dépasse alors les
+# deux secondes que la banque lui laisse : elle le répète plus tard, et la date limite passe entre-temps.
+# Une première commande, dont l'issue ne compte pas, prend ce temps à la place des essais.
+chauffer() {
+    local reference
+    reference="$(commander)"
+    parcours payer "$reference" 60
+    parcours calme
+}
+
 etape 'RabbitMQ seul : ses files, ses échangeurs et les droits de chaque compte'
 compose up -d --wait rabbitmq
 essais vendor/bin/phpunit --testsuite rabbitmq
 
 etape 'Toute la pile, sans traces'
 compose up -d --wait
+chauffer
 essais vendor/bin/phpunit --exclude-group traces
 
 memoire() { docker stats --no-stream --format '{{.Name}} {{.MemUsage}}' $(compose ps -q) | awk '{ v = $2 + 0; if ($2 ~ /GiB/) v *= 1024; total += v; print } END { printf "Total : %d Mio, %d conteneurs\n", total, NR }'; }
@@ -18,8 +29,10 @@ etape 'Avec les traces'
 # Les traces recréent les conteneurs, et leurs journaux partiraient avec eux : ils sont gardés d'abord.
 docker compose --profile '*' logs --no-color >"$temporaire/sans-traces" 2>&1 || echec 'les journaux des conteneurs ne se lisent pas.'
 derniere_sans_traces="$(sql orders 'SELECT id FROM orders ORDER BY placed_at DESC LIMIT 1')"
-export OTEL_SDK_DISABLED=false
+# Rien ici n'essaie la date limite : le délai redevient assez long pour ne pas décider à la place de l'essai.
+export OTEL_SDK_DISABLED=false PAYMENT_DELAY=PT5M
 compose --profile traces up -d --wait
+chauffer
 essais vendor/bin/phpunit --group traces
 memoire
 for adresse in "$ORDERS_PORT/" "$BANK_PORT/sante/vivant" "$MAILPIT_PORT/" "$GRAFANA_PORT/api/health"; do
@@ -32,7 +45,7 @@ grep -qF 'order.placed.v1' "$temporaire/trace" || echec 'Grafana ne lit pas la t
 
 etape 'Traces allumées, Tempo arrêté'
 compose stop tempo
-reference="$(parcours commander "camille.$RANDOM$RANDOM@exemple.fr" TASSE=1)"
+reference="$(commander)"
 parcours payer "$reference"
 parcours attendre "$reference" confirmed
 parcours calme

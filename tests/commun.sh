@@ -4,12 +4,17 @@
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
+# Aucune variable du terminal ne change ce qui est essayé : toutes celles que lisent les fichiers Compose sont oubliées.
+for nom in COMPOSE_FILE COMPOSE_PROFILES COMPOSE_ENV_FILES \
+    $(sed -nE 's/^ +([A-Z][A-Z_]+):$/\1/p' compose.yaml compose.prod.yaml tests/compose.essais.yaml) \
+    $(grep -ohE '\$\{[A-Z_]+' compose.yaml compose.prod.yaml tests/compose.essais.yaml | tr -d '${'); do
+    unset "$nom"
+done
+
 export COMPOSE_PROJECT_NAME="senior-nv4-$1"
 export ORDERS_PORT="$2" BANK_PORT="$(($2 + 1))" MAILPIT_PORT="$(($2 + 2))" GRAFANA_PORT="$(($2 + 3))"
 # Le client a dix secondes pour payer, et non quinze minutes.
 export PAYMENT_DELAY=PT10S OTEL_SDK_DISABLED=true
-# Une adresse donnée par l'environnement enverrait les formulaires ailleurs.
-unset SHOP_PUBLIC_URL BANK_PUBLIC_URL PAYMENT_WEBHOOK_URL
 # Tout ce que le script écrit à part. Il y a là des emails d'essai : effacé à la fin, échec ou non.
 temporaire="$(mktemp -d)"
 quiet="$temporaire/docker"
@@ -40,6 +45,42 @@ attendre() {
     done
 }
 
+# commander [REF=quantité…] : une tasse par défaut. Écrit la référence.
+commander() { parcours commander "camille.$RANDOM$RANDOM@exemple.fr" "${@:-TASSE=1}"; }
+journal() { compose logs --no-color --no-log-prefix "$1" | { LC_ALL=C grep -aF "$2" || true; }; }
+prets() { compose exec -T rabbitmq rabbitmqctl -q list_queues name messages_ready | awk -v file="$1" '$1 == file { print $2 }'; }
+en_marche() { [ -n "$(compose ps -q --status running "$1")" ]; }
+
+# couper <stop|kill> <service…> : une coupure qui n'a pas eu lieu ne prouverait rien.
+couper() {
+    local geste="$1" service
+    shift
+    for service in "$@"; do en_marche "$service" || echec "$service ne tournait pas : rien à couper."; done
+    compose "$geste" "$@"
+    for service in "$@"; do ! en_marche "$service" || echec "$service tourne encore après « $geste »."; done
+}
+
+# Un verrou sur la ligne ou la table retient le handler après sa réception, au milieu de sa transaction.
+retenir() {
+    compose exec -T postgres psql -U postgres -d "$1" -qc "SET application_name = 'verrou'; BEGIN; $2; SELECT pg_sleep(60)" >/dev/null 2>&1 &
+    attendre 10 "le verrou sur $1" verrou_pris "$1"
+}
+verrou_pris() { [ "$(sql postgres "SELECT COUNT(*) FROM pg_stat_activity WHERE datname = '$1' AND application_name = 'verrou' AND wait_event = 'PgSleep'")" = 1 ]; }
+retenu() { [ "$(sql postgres "SELECT COUNT(*) > 0 FROM pg_stat_activity WHERE datname = '$1' AND usename = '$1' AND wait_event_type = 'Lock'")" = t ]; }
+
+# bilan_juste <commandes> : le code, puis le texte. Un bilan qui n'a pas vu toutes les commandes ne prouve rien.
+bilan_juste() {
+    local texte code=0 service
+    texte="$(bilan --final)" || code=$?
+    echo "$texte"
+    [ "$code" = 0 ] || echec "le bilan rend le code $code."
+    grep -qxF 'Bilan juste : tout est terminé.' <<<"$texte" || echec 'le bilan ne dit pas que tout est juste.'
+    grep -qE "^$1 commandes contrôlées : " <<<"$texte" || echec "le bilan n'a pas contrôlé $1 commandes."
+    for service in orders stock payment notification; do
+        [ "$(sql "$service" "SELECT COUNT(*) FROM messenger_messages WHERE queue_name = 'failed'")" = 0 ] || echec "un message de $service est dans « failed »."
+    done
+}
+
 # Cherche chaque ligne du premier fichier dans le second. Code 0 : aucune n'y est. 1 : une fuite, dont cinq lignes sont
 # montrées. 2 : rien n'a pu être contrôlé, ce qui n'est pas un succès.
 # Un fichier entre les deux, et non un tube : « head » ou « grep -q » s'arrêtent avant la fin, la commande d'avant meurt,
@@ -57,8 +98,11 @@ sans_fuite() {
     esac
 }
 
+# menage [code] : le code de sortie du script, donné par un script qui a son propre « trap ».
 menage() {
-    local code=$?
+    local code="${1:-$?}"
+    # Le proxy d'essai de verifier-images.sh n'est pas de Compose : gardé, il gênerait le lancement suivant.
+    docker rm -f "$COMPOSE_PROJECT_NAME-proxy" >/dev/null 2>&1 || true
     if [ "$code" -ne 0 ] && [ -n "${GARDER:-}" ]; then
         # Il ne reste que les secrets de la pile, sans lesquels Compose ne la lirait plus.
         find "$temporaire" -type f ! -name secrets.env -delete
@@ -66,8 +110,6 @@ menage() {
         [ -z "${COMPOSE_ENV_FILES:-}" ] || echo "avec COMPOSE_FILE=$COMPOSE_FILE COMPOSE_ENV_FILES=$COMPOSE_ENV_FILES" >&2
         exit "$code"
     fi
-    # Le proxy d'essai de verifier-images.sh n'est pas de Compose, et retiendrait le réseau de la pile.
-    docker rm -f "$COMPOSE_PROJECT_NAME-proxy" >/dev/null 2>&1 || true
     # Seulement cette pile et ses volumes : le nom du projet est propre au script.
     local texte
     if ! texte="$(docker compose --profile '*' down --volumes --remove-orphans 2>&1)"; then
@@ -87,10 +129,6 @@ compose --profile '*' down --volumes --remove-orphans
 # sans compte « essais » ; « avec_essais » ajoute ensuite ce qu'il faut au bilan et à « parcours ».
 pile_de_production() {
     bash infra/creer-secrets.sh "$temporaire/secrets.env" >/dev/null
-    local nom
-    # Une variable de la machine passerait devant le fichier.
-    while IFS='=' read -r nom _; do unset "$nom"; done <"$temporaire/secrets.env"
-    unset IMAGE_PREFIX IMAGE_TAG SYMFONY_TRUSTED_PROXIES
     export COMPOSE_FILE=compose.prod.yaml COMPOSE_ENV_FILES="$temporaire/secrets.env"
     export IMAGE_PREFIX="${PREFIXE_DES_IMAGES:-senior-nv4-}" IMAGE_SUFFIX=-prod
     ESSAIS_AMQP_PASSWORD="$(openssl rand -hex 24)"

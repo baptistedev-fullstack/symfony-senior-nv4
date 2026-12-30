@@ -56,11 +56,21 @@ final class CorrelationTest extends TestCase
         self::assertContains('PaymentRefunded', $handled['orders'] ?? []);
     }
 
+    /**
+     * La banque raccroche après deux secondes. Sans ce réglage, PHP s'arrête alors avant kernel.terminate : le paiement est
+     * enregistré, mais l'étape n'est jamais envoyée à Tempo. En production, le mode worker de Symfony le fait déjà.
+     */
+    public function testARequestGoesToItsEndEvenIfTheCallerHangsUp(): void
+    {
+        // L'image de développement, la même pour tous les services.
+        self::assertSame('1', \ini_get('ignore_user_abort'));
+    }
+
     /** Avec OTEL_SDK_DISABLED=false et le profil « traces ». */
     #[Group('traces')]
     public function testTheTraceCrossesTheFourServices(): void
     {
-        $reference = $this->journey($email = self::email());
+        $reference = $this->fullyTracedJourney();
         $orderId = self::$databases->orderId($reference);
 
         $tempo = HttpClient::create(['base_uri' => 'http://tempo:3200', 'timeout' => 10, 'headers' => ['Accept' => 'application/json']]);
@@ -112,6 +122,40 @@ final class CorrelationTest extends TestCase
             $content = $tempo->request('GET', "/api/v2/traces/{$other['traceID']}")->getContent();
             self::assertDoesNotMatchRegularExpression('/@|C-[0-9A-Z]{16}|exemple\.fr/i', $content);
         }
+    }
+
+    /**
+     * Un service ne dépend jamais de Tempo : s'il ne répond pas en 0,2 seconde, les étapes sont jetées pendant 30 secondes,
+     * et le journal le dit. Sur une machine chargée, la trace peut donc être incomplète à raison. Le parcours n'est refait
+     * que pour cela : une étape qui manque sans que rien ne le dise reste un échec.
+     */
+    private function fullyTracedJourney(): string
+    {
+        for ($try = 1; $try <= 5; ++$try) {
+            $start = microtime(true);
+            $reference = $this->journey(self::email());
+            $loss = self::lastTraceLoss();
+            if ($loss < $start - 31) {
+                return $reference;
+            }
+            usleep((int) max(0, ($loss + 31 - microtime(true)) * 1_000_000));
+        }
+        self::fail('Tempo ne répond pas assez vite : cinq parcours de suite ont perdu des étapes, et les journaux le disent.');
+    }
+
+    /** L'heure de la dernière perte annoncée par un service. */
+    private static function lastTraceLoss(): float
+    {
+        $last = 0.0;
+        foreach (glob('/services/*/var/log/dev.log') ?: [] as $file) {
+            foreach (new \SplFileObject($file) as $line) {
+                if (\is_string($line) && str_contains($line, 'Traces non envoyées') && 1 === preg_match('/\d{4}-\d\d-\d\dT[\d:.]+(?:Z|[+-]\d\d:\d\d)/', $line, $found)) {
+                    $last = max($last, (float) new \DateTimeImmutable($found[0])->format('U.u'));
+                }
+            }
+        }
+
+        return $last;
     }
 
     /** @return array<string, array<string, int>> */
