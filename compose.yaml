@@ -45,9 +45,10 @@ services:
     entrypoint: ["sh", "/infra/demarrer.sh"]
     environment: *amqp-passwords
     healthcheck:
-      # Les ports ne s'ouvrent qu'une fois les files et les comptes créés.
+      # Les ports ne s'ouvrent qu'une fois les files et les comptes créés. Deux secondes de plus : une file toute neuve peut
+      # encore perdre un message si RabbitMQ est tué.
       # Jamais avant le serveur : lancé par root, « rabbitmq-diagnostics » créerait un cookie que RabbitMQ ne peut pas lire.
-      test: ["CMD-SHELL", "[ -s /var/lib/rabbitmq/.erlang.cookie ] && rabbitmq-diagnostics -q check_port_connectivity"]
+      test: ["CMD-SHELL", "[ -s /var/lib/rabbitmq/.erlang.cookie ] && rabbitmq-diagnostics -q check_port_connectivity && sleep 2"]
       interval: 30s
       timeout: 10s
       start_period: 60s
@@ -97,6 +98,8 @@ services:
     volumes:
       - ./services/stock:/app
       - ./contracts:/contracts:ro
+      # Les files de délai que RabbitMQ crée : DelayQueuesTest les compare aux relances du service.
+      - ./infra/rabbitmq/definitions.template.json:/definitions.json:ro
 
   # Prépare la base, puis s'arrête. Le relais et le worker attendent sa réussite.
   stock-migrate:
@@ -156,6 +159,8 @@ services:
     volumes:
       - ./services/orders:/app
       - ./contracts:/contracts:ro
+      # Les files de délai que RabbitMQ crée : DelayQueuesTest les compare aux relances du service.
+      - ./infra/rabbitmq/definitions.template.json:/definitions.json:ro
     ports:
       - "127.0.0.1:${ORDERS_PORT:-8084}:8080"
     restart: unless-stopped
@@ -216,6 +221,8 @@ services:
     volumes:
       - ./services/payment:/app
       - ./contracts:/contracts:ro
+      # Les files de délai que RabbitMQ crée : DelayQueuesTest les compare aux relances du service.
+      - ./infra/rabbitmq/definitions.template.json:/definitions.json:ro
     restart: unless-stopped
     healthcheck:
       test: ["CMD", "curl", "--fail", "--silent", "--max-time", "4", "--output", "/dev/null", "http://127.0.0.1:8080/sante/vivant"]
@@ -342,6 +349,8 @@ services:
     volumes:
       - ./services/notification:/app
       - ./contracts:/contracts:ro
+      # Les files de délai que RabbitMQ crée : DelayQueuesTest les compare aux relances du service.
+      - ./infra/rabbitmq/definitions.template.json:/definitions.json:ro
 
   notification-migrate:
     <<: *dev

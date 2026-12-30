@@ -113,7 +113,7 @@ final class BoundedSerializerTest extends KernelTestCase
         $envelope = self::serializer()->decode(['body' => self::CANCELLED, 'headers' => ['type' => 'payment.succeeded.v1', 'X-Message-Stamp-'.RedeliveryStamp::class => "[{\"retryCount\":$count}]"]]);
 
         self::assertSame(0, RedeliveryStamp::getRetryCountFromEnvelope($envelope));
-        self::assertEqualsWithDelta(500, self::getContainer()->get('messenger.retry.multiplier_retry_strategy.incoming')->getWaitingTime($envelope), 51);
+        self::assertSame(500, self::getContainer()->get('messenger.retry.multiplier_retry_strategy.incoming')->getWaitingTime($envelope));
     }
 
     /**

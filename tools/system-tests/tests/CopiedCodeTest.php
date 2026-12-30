@@ -33,6 +33,7 @@ final class CopiedCodeTest extends TestCase
         yield 'RoutingKeyMiddleware' => ['src/Infrastructure/Messaging/RoutingKeyMiddleware.php', self::PUBLISHERS];
         yield 'TracesTest' => ['tests/Tracing/TracesTest.php', $all];
         yield 'CorrelationIdTest' => ['tests/Logging/CorrelationIdTest.php', $all];
+        yield 'DelayQueuesTest' => ['tests/Messaging/DelayQueuesTest.php', $all];
         yield 'WaitForDatabaseTest' => ['tests/Messaging/WaitForDatabaseTest.php', $all];
     }
 

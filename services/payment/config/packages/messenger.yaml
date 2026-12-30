@@ -56,9 +56,10 @@ messenger:
             dsn: '%env(MESSENGER_AMQP_DSN)%'
             serializer: messenger.transport.interop_serializer
             inbox: true
-            # Nouvelles tentatives après 0,5, 1, 2, 4 et 8 s, à 10 % près. Jamais zéro : le message passerait alors par
-            # l'échangeur par défaut, interdit à ce compte.
-            retry_strategy: { max_retries: 5, delay: 500, multiplier: 2 }
+            # Nouvelles tentatives après 0,5, 1, 2, 4 et 8 s. Aucun hasard : chaque attente a sa file, déjà créée par
+            # RabbitMQ, et une autre serait refusée. Des échecs simultanés reviennent donc ensemble. Jamais zéro : le
+            # message passerait alors par l'échangeur par défaut, interdit à ce compte.
+            retry_strategy: { max_retries: 5, delay: 500, multiplier: 2, jitter: 0 }
             cooldown_strategy: { failure_threshold: 1, delay: 1000, max_delay: 3000 }
             options:
                 auto_setup: false
@@ -67,15 +68,18 @@ messenger:
                 # Le retour des relances. Les événements des autres arrivent par leurs propres échangeurs.
                 exchange: { name: retry_payment, type: fanout }
                 # Où un message attend sa relance. Ces réglages le gardent même si RabbitMQ est tué pendant l'attente.
+                # Symfony redéclare la file à chaque envoi : exactement comme dans infra/rabbitmq/definitions.template.json.
                 delay:
                     exchange_name: delays_payment
                     queue_name_pattern: 'delay_payment_%%delay%%'
-                    daily_delay_queues: true
                     arguments:
                         x-queue-type: quorum
                         x-dead-letter-strategy: at-least-once
                         x-overflow: reject-publish
                         x-dead-letter-exchange: retry_payment
+                        # Symfony donne toujours une durée de vie à la file, et ici rien ne la renouvelle : dix ans, le plus
+                        # que RabbitMQ accepte.
+                        x-expires: 315360000000
                 queues:
                     payment:
                         # « messenger:stats », le contrôle de santé, demande la file sans la créer : ce serait refusé.

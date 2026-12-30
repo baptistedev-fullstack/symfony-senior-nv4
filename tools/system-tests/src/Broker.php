@@ -13,7 +13,7 @@ final class Broker
     private array $channels = [];
 
     /**
-     * Les messages prêts, au moment même : l'API, elle, a quelques secondes de retard.
+     * Les messages prêts, au moment même : l'API, elle, a jusqu'à dix secondes de retard.
      *
      * @param string $account le propriétaire de la file, seul à pouvoir la voir
      */
@@ -39,10 +39,9 @@ final class Broker
             if ('unrouted' === $name) {
                 continue;
             }
-            $waiting[$name] = (int) ($queue['messages'] ?? 0);
-            if (\in_array($name, Databases::SERVICES, true)) {
-                $waiting[$name] = $this->ready($name, $name) + (int) ($queue['messages_unacknowledged'] ?? 0);
-            }
+            // delay_<service>_… et la file du service sont à lui, « essai » est aux essais.
+            $owner = explode('_', str_replace('delay_', '', $name))[0];
+            $waiting[$name] = $this->ready('essai' === $owner ? 'essais' : $owner, $name) + (int) ($queue['messages_unacknowledged'] ?? 0);
         }
 
         return array_filter($waiting);
@@ -66,23 +65,18 @@ final class Broker
     }
 
     /**
-     * Range chaque message prêt du service dans la file de délai qu'il a lui-même créée pour sa dernière relance, comme il
-     * le ferait. Un worker seul n'y arrive pas : après un échec, il fait une pause.
+     * Range chaque message prêt du service dans sa file de délai de cinq secondes, comme il le ferait base coupée. Un worker
+     * seul n'y arrive pas : après un échec, il fait une pause.
      *
      * @return int le nombre de messages rangés, acceptés par RabbitMQ
      */
     public function delayReady(string $service): int
     {
-        $links = array_values(array_filter($this->api("exchanges/%2F/delays_$service/bindings/source"), static fn (array $link): bool => str_starts_with((string) $link['destination'], "delay_{$service}_")));
-        if (1 !== \count($links)) {
-            throw new \RuntimeException(\count($links)." files de délai pour $service, et non une.");
-        }
-
         $queue = new \AMQPQueue($this->channel($service));
         $queue->setName($service);
         $moved = 0;
         while (null !== $message = $queue->get()) {
-            $this->publish($service, "delays_$service", (string) $links[0]['routing_key'], $message->getBody(), ['headers' => $message->getHeaders()]);
+            $this->publish($service, "delays_$service", "delay_{$service}_5000_retry", $message->getBody(), ['headers' => $message->getHeaders()]);
             $queue->ack((int) $message->getDeliveryTag());
             ++$moved;
         }
@@ -90,7 +84,7 @@ final class Broker
         return $moved;
     }
 
-    /** Retire un message de « unrouted », seule file que le compte des essais peut lire. */
+    /** Retire un message de « unrouted ». */
     public function takeUnrouted(): ?string
     {
         $queue = new \AMQPQueue($this->channel('essais'));

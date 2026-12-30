@@ -69,7 +69,7 @@ final class StackTest extends TestCase
     {
         self::settle();
         self::withAMessageInRabbitMq(function (): void {
-            $this->expectExceptionMessage('Il reste : 1 dans la file RabbitMQ « delay_stock_essai ».');
+            $this->expectExceptionMessage('Il reste : 1 dans la file RabbitMQ « essai ».');
             self::settle(8);
         });
     }

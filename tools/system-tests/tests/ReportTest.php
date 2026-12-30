@@ -143,14 +143,14 @@ final class ReportTest extends TestCase
         self::assertTheReportIsTrue();
     }
 
-    /** RabbitMQ met cinq secondes à compter un message : la commande regarde plus longtemps. */
+    /** L'API de RabbitMQ le compterait trop tard, après cinq à dix secondes : le bilan demande à la file elle-même. */
     public function testAMessageStillInRabbitMqIsNotOver(): void
     {
         self::orders();
         self::withAMessageInRabbitMq(static function (): void {
             [$code, $text] = self::command('--final');
             self::assertSame(1, $code, $text);
-            self::assertStringContainsString('FAUX — Reste : 1 dans la file RabbitMQ « delay_stock_essai ».', $text);
+            self::assertStringContainsString('FAUX — Reste : 1 dans la file RabbitMQ « essai ».', $text);
         });
         self::settle();
         self::assertTheReportIsTrue();

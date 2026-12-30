@@ -109,8 +109,9 @@ services:
     restart: unless-stopped
     stop_grace_period: 60s
     healthcheck:
+      # Deux secondes après l'ouverture des ports : une file toute neuve peut perdre un message si RabbitMQ est tué.
       # Jamais avant le serveur : lancé par root, « rabbitmq-diagnostics » créerait un cookie que RabbitMQ ne peut pas lire.
-      test: ["CMD-SHELL", "[ -s /var/lib/rabbitmq/.erlang.cookie ] && rabbitmq-diagnostics -q check_port_connectivity"]
+      test: ["CMD-SHELL", "[ -s /var/lib/rabbitmq/.erlang.cookie ] && rabbitmq-diagnostics -q check_port_connectivity && sleep 2"]
       interval: 30s
       timeout: 10s
       start_period: 60s

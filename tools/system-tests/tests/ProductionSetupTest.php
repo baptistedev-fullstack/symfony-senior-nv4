@@ -30,14 +30,17 @@ final class ProductionSetupTest extends TestCase
     /**
      * Le contrôle de santé est lancé par root. Passé avant le serveur, sur une machine lente, « rabbitmq-diagnostics » créait
      * lui-même le cookie d'Erlang : RabbitMQ ne pouvait plus le lire, et mourait à son premier démarrage.
+     *
+     * Et il ne dit « prêt » que deux secondes après l'ouverture des ports : aussitôt, une file toute neuve perdait encore un
+     * message confirmé, si RabbitMQ était tué.
      */
     #[TestWith(['/compose.yaml'])]
     #[TestWith(['/compose.prod.yaml'])]
-    public function testTheHealthCheckOfRabbitMqWaitsForTheCookieOfTheServer(string $file): void
+    public function testTheHealthCheckOfRabbitMqWaitsForTheCookieAndTheNewQueues(string $file): void
     {
         $test = Yaml::parseFile($file, Yaml::PARSE_CUSTOM_TAGS)['services']['rabbitmq']['healthcheck']['test'];
 
-        self::assertSame(['CMD-SHELL', '[ -s /var/lib/rabbitmq/.erlang.cookie ] && rabbitmq-diagnostics -q check_port_connectivity'], $test);
+        self::assertSame(['CMD-SHELL', '[ -s /var/lib/rabbitmq/.erlang.cookie ] && rabbitmq-diagnostics -q check_port_connectivity && sleep 2'], $test);
     }
 
     /** @return list<string> */

@@ -9,8 +9,8 @@ namespace App;
 final class Stack
 {
     /**
-     * RabbitMQ met cinq secondes à compter un message pris par un worker, ou rangé dans une nouvelle file de délai.
-     * Le calme doit durer plus longtemps pour en être un.
+     * Entre deux étapes, un message est chez un worker : ni prêt dans une file, ni encore écrit dans une base. RabbitMQ ne
+     * le compte qu'après cinq à dix secondes : un worker figé plus de six secondes passerait pour calme.
      */
     public const QUIET = 6.0;
 

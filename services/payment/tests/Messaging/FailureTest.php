@@ -167,8 +167,7 @@ final class FailureTest extends KernelTestCase
 
         foreach ([500, 1000, 2000, 4000, 8000] as $retries => $delay) {
             self::assertTrue($strategy->isRetryable($afterRetries($retries)));
-            // Symfony ajoute au plus 10 % de hasard, pour que des échecs simultanés ne reviennent pas ensemble.
-            self::assertEqualsWithDelta($delay, $strategy->getWaitingTime($afterRetries($retries)), $delay / 10 + 1);
+            self::assertSame($delay, $strategy->getWaitingTime($afterRetries($retries)));
         }
         self::assertFalse($strategy->isRetryable($afterRetries(5)));
     }
