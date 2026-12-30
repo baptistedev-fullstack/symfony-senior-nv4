@@ -223,10 +223,11 @@ for service in $longs; do
     verifier "$service : image en lecture seule" true "$(docker inspect --format '{{.HostConfig.ReadonlyRootfs}}' "$(compose ps -q "$service")")"
 done
 verifier 'le volume SQLite de la banque est à son utilisateur' '10001 10001' "$(compose exec -T bank stat -c '%u %g' /data/bank.db)"
+# Une ligne par service publié. Docker mêle ses ports ouverts et publiés, dans un ordre qui change d'une machine à l'autre.
 publies="$(docker ps --filter "label=com.docker.compose.project=$COMPOSE_PROJECT_NAME" \
-    --format '{{.Label "com.docker.compose.service"}} {{.Ports}}' | tr ',' '\n' | { grep -- '->' || true; })"
-verifier 'ports ouverts ailleurs que sur 127.0.0.1' '' "$({ grep -v '127\.0\.0\.1:' <<<"$publies" || true; })"
-verifier 'services publiés' 'bank mailpit orders' "$(awk 'NF > 1 { print $1 }' <<<"$publies" | sort -u | paste -s -d ' ' -)"
+    --format '{{.Label "com.docker.compose.service"}} {{.Ports}}' | { grep -- '->' || true; })"
+verifier 'ports ouverts ailleurs que sur 127.0.0.1' '' "$(tr ',' '\n' <<<"$publies" | { grep -- '->' || true; } | { grep -v '127\.0\.0\.1:' || true; })"
+verifier 'services publiés' 'bank mailpit orders' "$(cut -d ' ' -f 1 <<<"$publies" | sort -u | paste -s -d ' ' -)"
 
 boutique="http://127.0.0.1:$ORDERS_PORT"
 banque="http://127.0.0.1:$BANK_PORT"
@@ -252,7 +253,7 @@ muette() { # statut attendu, titre : la page de production, sans rien de techniq
         "$({ grep -ioE 'exception|sqlstate|symfony|doctrine|/app/|vendor|\.php|stack trace|warning' "$temporaire/corps" || true; })"
     en_tetes "page $1" "$csp"
 }
-identifiant_de_formulaire() { uuidgen | tr '[:upper:]' '[:lower:]'; }
+identifiant_de_formulaire() { openssl rand -hex 16 | sed -E 's/^(.{8})(.{4}).(.{3}).(.{3})(.{12})$/\1-\2-4\3-a\4-\5/'; }
 commander() { # options de curl : un envoi du formulaire, comme par le navigateur
     demander "$boutique/commander" --header "Origin: $boutique" --data-urlencode _token=csrf-token \
         --data-urlencode "form_id=$(identifiant_de_formulaire)" "$@"
