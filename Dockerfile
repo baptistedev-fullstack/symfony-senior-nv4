@@ -24,11 +24,12 @@ RUN install-php-extensions @composer pcov zip
 # Construction de la production. Composer reste ici : seul /app passe à la cible finale.
 FROM base AS build
 
+# Avant APP_DIR : la même couche sert aux cinq images.
+RUN install-php-extensions @composer zip
+
 # services/<nom>, ou tools/fake-bank.
 ARG APP_DIR
 RUN test -n "$APP_DIR" || { echo 'Donnez --build-arg APP_DIR=services/<nom> ou tools/fake-bank.' >&2; exit 1; }
-
-RUN install-php-extensions @composer zip
 
 # Les dépendances d'abord : cette couche ne change que si composer.lock change.
 COPY ${APP_DIR}/composer.json ${APP_DIR}/composer.lock ${APP_DIR}/symfony.lock ./

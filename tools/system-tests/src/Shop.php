@@ -12,12 +12,13 @@ final class Shop
 {
     /**
      * @param array<string, int> $quantities par produit
+     * @param ?string            $formId     celui d'un envoi à refaire ; un neuf par défaut
      *
      * @return string la référence de la commande
      */
-    public function order(array $quantities, string $email): string
+    public function order(array $quantities, string $email, ?string $formId = null): string
     {
-        $response = $this->submit('/commander', ['form_id' => self::formId(), 'quantities' => $quantities, 'email' => $email]);
+        $response = $this->submit('/commander', ['form_id' => $formId ?? self::formId(), 'quantities' => $quantities, 'email' => $email]);
         $location = $response->getHeaders(false)['location'][0] ?? '';
         if (303 !== $response->getStatusCode() || 1 !== preg_match('~/commande/(C-\w+)$~D', $location, $found)) {
             throw new \RuntimeException("La boutique refuse la commande : réponse {$response->getStatusCode()}.");
@@ -75,7 +76,7 @@ final class Shop
     }
 
     /** Un UUID v4, comme celui que la page donne au formulaire. */
-    private static function formId(): string
+    public static function formId(): string
     {
         $bytes = random_bytes(16);
         $bytes[6] = \chr(\ord($bytes[6]) & 0x0F | 0x40);

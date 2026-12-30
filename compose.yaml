@@ -394,6 +394,10 @@ services:
       - ./infra:/infra:ro
       - ./tools/fake-bank:/fake-bank:ro
       - ./.gitignore:/depot.gitignore:ro
+      # Et ce que CiWorkflowTest contrôle.
+      - ./.github:/.github:ro
+      - ./tests:/tests:ro
+      - ./.trivyignore.yaml:/.trivyignore.yaml:ro
 
   # Garde les traces. Aucun service ne l'attend : arrêté, il ne fait perdre que des traces.
   tempo:
