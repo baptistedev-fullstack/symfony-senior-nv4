@@ -102,7 +102,7 @@ L'explication est toujours la même : **la cause est enregistrée avant que sa c
 
 Et si cela arrivait quand même ? Le service lève une erreur, comme ici dans [ReleaseStock](../../services/stock/src/Application/ReleaseStock.php). Après ses relances, le message va dans `failed`, et le bilan le signale. Ignorer l'événement cacherait une anomalie. Les tests [EveryArrivalOrderTest](../../services/payment/tests/Domain/EveryArrivalOrderTest.php) essaient tous les ordres possibles.
 
-## « Payé » et « trop tard » au même instant
+## Payer au même instant que la limite
 
 Le client a quinze minutes pour payer. Un travail retardé, [CheckDeadline](../../services/payment/src/Infrastructure/Jobs/CheckDeadline.php), regarde ensuite si c'est fait. Il peut tomber à la même seconde que le webhook de la banque.
 

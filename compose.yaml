@@ -407,6 +407,27 @@ services:
       - ./.github:/.github:ro
       - ./tests:/tests:ro
       - ./.trivyignore.yaml:/.trivyignore.yaml:ro
+      # Et ce que DocsConsistencyTest compare à la documentation, à la même place que dans le dépôt. Nommé un à un : les
+      # secrets de « .env.local » n'ont rien à faire ici.
+      - ./.dockerignore:/depot/.dockerignore:ro
+      - ./.editorconfig:/depot/.editorconfig:ro
+      - ./.github:/depot/.github:ro
+      - ./.gitignore:/depot/.gitignore:ro
+      - ./.trivyignore.yaml:/depot/.trivyignore.yaml:ro
+      - ./AGENTS.md:/depot/AGENTS.md:ro
+      - ./Dockerfile:/depot/Dockerfile:ro
+      - ./LICENSE:/depot/LICENSE:ro
+      - ./README.md:/depot/README.md:ro
+      - ./compose.prod.yaml:/depot/compose.prod.yaml:ro
+      - ./compose.yaml:/depot/compose.yaml:ro
+      - ./contracts:/depot/contracts:ro
+      - ./docker:/depot/docker:ro
+      - ./docs:/depot/docs:ro
+      - ./infra:/depot/infra:ro
+      - ./service:/depot/service:ro
+      - ./services:/depot/services:ro
+      - ./tests:/depot/tests:ro
+      - ./tools:/depot/tools:ro
 
   # Garde les traces. Aucun service ne l'attend : arrêté, il ne fait perdre que des traces.
   tempo:

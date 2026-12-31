@@ -28,7 +28,7 @@ Trois réglages de [messenger.yaml](../../services/stock/config/packages/messeng
 - `inbox: true`, sur la file d'entrée, tient la table ;
 - `doctrine_transaction`, dans la liste des middlewares, met tout dans une transaction. Un **middleware** est une étape que chaque message traverse avant et après son traitement.
 
-L'option `inbox` arrive avec Symfony 8.2.
+L'option `inbox` arrive avec Symfony 8.2. Elle garde les identifiants sept jours. Un message rejoué plus tard, depuis `failed` par exemple, ne serait plus reconnu : le second filet reste donc nécessaire.
 
 Un quatrième réglage étonne : `reject_redelivered_messages: false`. Par défaut, Messenger retire de RabbitMQ un message redonné, pour le remettre lui-même en relance ou dans `failed`. Si la base est coupée à ce moment, il est retiré d'un côté et ne s'écrit pas de l'autre : il est perdu. L'inbox suffit contre les doublons, donc on garde le message dans RabbitMQ.
 

@@ -59,8 +59,8 @@ Un bon indice est le nombre d'allers-retours. Pour une commande payée, chaque s
 Il faut la pile de développement ([le guide](index.md#préparer-latelier) dit comment). Le compte de Stock ouvre sa base, puis essaie celle de Commande :
 
 ```bash
-docker compose exec postgres psql postgresql://stock:stock-db-dev@127.0.0.1/stock -c 'SELECT ref, available FROM stock_item'
-docker compose exec postgres psql postgresql://stock:stock-db-dev@127.0.0.1/orders -c 'SELECT 1'
+docker compose exec -e PGPASSWORD=stock-db-dev postgres psql -h 127.0.0.1 -U stock stock -c 'SELECT ref, available FROM stock_item'
+docker compose exec -e PGPASSWORD=stock-db-dev postgres psql -h 127.0.0.1 -U stock orders -c 'SELECT 1'
 ```
 
 La seconde commande échoue : `permission denied for database "orders"`.
