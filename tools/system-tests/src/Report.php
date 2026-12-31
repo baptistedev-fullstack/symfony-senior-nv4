@@ -336,7 +336,7 @@ final class Report
             $free = $available[$ref] ?? 0;
             $held = $reserved[$ref] ?? 0;
             if ($free + $held !== $start) {
-                $this->errors[] = "Produit $ref : $free disponibles et $held réservés, pour $start au départ.";
+                $this->errors[] = "Produit $ref : $free disponibles et $held réservés, pour $start au départ (ou une livraison a été enregistrée : le bilan ne la connaît pas).";
             }
         }
     }

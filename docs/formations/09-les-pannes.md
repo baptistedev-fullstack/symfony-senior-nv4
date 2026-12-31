@@ -165,7 +165,7 @@ Il attend d'abord le calme, puis exige que rien ne reste en cours. Le calme se j
 
 Le code de retour est 0 si tout est juste, 1 si quelque chose est faux, et 2 s'il n'y a pas de bilan.
 
-Il compte les articles à partir du stock de départ. Après une livraison, `app:stock:receive`, il annonce donc un écart qui n'en est pas un.
+Il compte les articles à partir du stock de départ. Après une livraison, `app:stock:receive`, il annonce donc un écart, `FAUX`, qui n'en est pas forcément un. Son message le rappelle.
 
 Le bilan est un outil d'essai. Il lit les quatre bases, ce qu'aucun service n'a le droit de faire. Il n'existe pas en production.
 
