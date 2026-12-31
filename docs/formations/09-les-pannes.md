@@ -153,7 +153,7 @@ Le bilan relit tout de l'extérieur : les quatre bases, la banque, RabbitMQ et l
 | `En cours` | Un travail n'est pas fini. Ce n'est pas une erreur |
 | `FAUX` | Deux parties se contredisent, ou un message est dans `failed` |
 | `À savoir` | Une remarque sans gravité, par exemple un email que Mailpit a oublié en redémarrant |
-| `Aucun bilan` | Il n'a pas pu lire une des parties. Ce n'est ni juste, ni faux |
+| `Aucun bilan` | Il n'a pas pu lire une des parties, par exemple RabbitMQ qui démarre encore. Ce n'est ni juste, ni faux : redemandez |
 
 Pour un verdict définitif :
 
