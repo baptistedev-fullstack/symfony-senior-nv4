@@ -1,0 +1,13 @@
+# Qui a le droit d'utiliser quoi. Lancé avec --fail-on-uncovered : utiliser une classe hors de ces couches est une erreur.
+# Une classe hors couche que rien n'utilise lui échappe : LayersTest la refuse. Aucune exception.
+# Pas de couche Application : ce service n'a presque pas de règles, un handler apprend le fait au client, et c'est tout.
+deptrac:
+    paths:
+        - ./src
+    layers:
+        - { name: Domain, collectors: [{ type: classLike, value: '^App\\Domain\\' }] }
+        - { name: Infrastructure, collectors: [{ type: classLike, value: '^App\\(Infrastructure\\|Migrations\\|Kernel$)' }] }
+        - { name: Vendor, collectors: [{ type: classLike, value: '^(?!App\\)[^\\]+\\.+' }] }
+    ruleset:
+        Domain: []
+        Infrastructure: [Domain, Vendor]

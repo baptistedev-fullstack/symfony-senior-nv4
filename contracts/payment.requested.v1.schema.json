@@ -1,0 +1,29 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "title": "payment.requested.v1",
+    "description": "Le client peut payer jusqu'à la date limite.",
+    "type": "object",
+    "required": [
+        "orderId",
+        "url",
+        "deadline"
+    ],
+    "properties": {
+        "orderId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Relie les messages d'une même commande. Ne donne aucun pouvoir."
+        },
+        "url": {
+            "type": "string",
+            "format": "uri",
+            "description": "Page de paiement de la banque"
+        },
+        "deadline": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "(Z|\\+00:00)$",
+            "description": "Date limite, en UTC"
+        }
+    }
+}

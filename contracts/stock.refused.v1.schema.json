@@ -1,0 +1,47 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "title": "stock.refused.v1",
+    "description": "Il manque des articles : rien n'est réservé.",
+    "type": "object",
+    "required": [
+        "orderId",
+        "shortages"
+    ],
+    "properties": {
+        "orderId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Relie les messages d'une même commande. Ne donne aucun pouvoir."
+        },
+        "shortages": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 20,
+            "items": {
+                "type": "object",
+                "required": [
+                    "ref",
+                    "wanted",
+                    "available"
+                ],
+                "properties": {
+                    "ref": {
+                        "type": "string",
+                        "minLength": 1,
+                        "description": "Référence du produit"
+                    },
+                    "wanted": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "description": "Nombre demandé"
+                    },
+                    "available": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "description": "Nombre disponible"
+                    }
+                }
+            }
+        }
+    }
+}

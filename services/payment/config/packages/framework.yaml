@@ -1,0 +1,31 @@
+# yaml-language-server: $schema=../schema.json
+# Ni page ni session : ce service parle par des messages, reçoit les webhooks de la banque et appelle son API.
+framework:
+    secret: '%env(APP_SECRET)%'
+
+    # Tout autre hôte reçoit 400. La banque appelle « payment », son nom sur le réseau interne, et le contrôle de santé
+    # l'adresse locale. Aucun navigateur ne vient ici.
+    trusted_hosts: ['^payment$', '^127\.0\.0\.1$']
+
+    # Lus derrière un proxy déclaré seulement. Jamais x-forwarded-host : Symfony le contrôlerait à la place de Host.
+    trusted_headers: [x-forwarded-for, x-forwarded-port, x-forwarded-proto]
+
+    http_client:
+        scoped_clients:
+            bank.client:
+                base_uri: '%env(BANK_INTERNAL_URL)%'
+                auth_bearer: '%env(BANK_API_TOKEN)%'
+                # Cinq secondes de silence, ou cinq en tout : une réponse goutte à goutte ne retient pas le worker.
+                timeout: 5
+                max_duration: 5
+                # Le jeton et la demande ne partent qu'à l'adresse configurée.
+                max_redirects: 0
+                # Un conteneur redémarré peut changer d'adresse. curl garderait l'ancienne plus d'une minute, dans un worker
+                # qui ne s'arrête pas, et chaque appel échouerait.
+                extra: { curl: { !php/const CURLOPT_DNS_CACHE_TIMEOUT: 0 } }
+
+when@test:
+    framework:
+        test: true
+        http_client:
+            mock_response_factory: App\Tests\Support\SimulatedBank

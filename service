@@ -1,0 +1,35 @@
+#!/usr/bin/env bash
+# Lance une commande dans le conteneur d'un service : ./service stock composer test
+set -euo pipefail
+
+names='orders, stock, payment, notification, bank, system-tests'
+if [ $# -lt 2 ]; then
+    echo "Usage : ./service <nom> <commande…>, avec pour nom : $names." >&2
+    exit 64
+fi
+
+name="$1"
+shift
+case "$name" in
+    orders | stock | payment | notification | bank | system-tests) ;;
+    *)
+        echo "« $name » n'est pas un service. Noms possibles : $names." >&2
+        exit 64
+        ;;
+esac
+
+compose=(docker compose --project-directory "$(dirname "$0")" --profile '*')
+
+# Une variable, et non un tube : une erreur de Compose doit arrêter le script avec son propre message.
+available="$("${compose[@]}" config --services)"
+if ! grep -qx -- "$name" <<<"$available"; then
+    echo "Le service « $name » n'existe pas encore : compose.yaml ne le décrit pas." >&2
+    exit 1
+fi
+
+# DocsConsistencyTest ne voit pas un nouveau fichier à la racine : Git lui en donne la liste. Vide hors d'un dépôt Git.
+REPOSITORY_ROOT="$(git -C "$(dirname "$0")" -c core.quotePath=false ls-files --cached --others --exclude-standard 2>/dev/null | cut -d/ -f1 | sort -u || true)"
+export REPOSITORY_ROOT
+
+# Sans les dépendances : « composer install » doit marcher avant que la base ait son schéma.
+exec "${compose[@]}" run --rm --no-deps "$name" "$@"

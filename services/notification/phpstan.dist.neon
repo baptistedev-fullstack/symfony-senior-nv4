@@ -1,0 +1,8 @@
+parameters:
+    level: 8
+    paths:
+        - src
+        - tests
+    symfony:
+        # Écrit par « lint:container --env=test », lancé juste avant dans « composer qualite ».
+        containerXmlPath: var/cache/test/App_KernelTestDebugContainer.xml

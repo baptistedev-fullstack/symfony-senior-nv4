@@ -1,0 +1,22 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "title": "order.confirmed.v1",
+    "description": "La commande est payée et confirmée.",
+    "type": "object",
+    "required": [
+        "orderId",
+        "totalCents"
+    ],
+    "properties": {
+        "orderId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Relie les messages d'une même commande. Ne donne aucun pouvoir."
+        },
+        "totalCents": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Total payé, en centimes"
+        }
+    }
+}

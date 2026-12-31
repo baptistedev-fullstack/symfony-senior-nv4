@@ -1,0 +1,9 @@
+# La seule source de Grafana. La trace d'une commande porte l'identifiant de la commande, sans ses tirets.
+apiVersion: 1
+
+datasources:
+  - name: Tempo
+    uid: tempo
+    type: tempo
+    url: http://tempo:3200
+    isDefault: true

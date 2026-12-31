@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<html lang="fr">
+    <head>
+        <meta charset="UTF-8">
+        <meta name="viewport" content="width=device-width, initial-scale=1">
+        <meta name="robots" content="noindex">
+        <title>Une erreur est survenue</title>
+        <link rel="icon" href="data:,">
+        <link rel="stylesheet" href="/style.css">
+    </head>
+    <body>
+        {# Page autonome : elle doit s'afficher même quand la base ou un gabarit commun sont en panne. #}
+        <main>
+            <h1>Une erreur est survenue</h1>
+            {# Réessayer n'aide que si le serveur est en cause : une adresse ou une méthode refusée le restera. #}
+            {% if status_code|default(500) >= 500 %}
+                <p>Réessayez dans un instant.</p>
+            {% else %}
+                <p>Cette demande n'est pas acceptée, et la recommencer ne changera rien. Vérifiez l'adresse, ou repartez de la boutique.</p>
+            {% endif %}
+            <p><a href="/">Retour à la boutique</a></p>
+        </main>
+    </body>
+</html>

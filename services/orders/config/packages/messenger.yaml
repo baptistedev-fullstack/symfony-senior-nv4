@@ -1,0 +1,97 @@
+# yaml-language-server: $schema=../schema.json
+messenger:
+    # Un message qui échoue après ses nouvelles tentatives est conservé dans « failed » au lieu d'être perdu.
+    failure_transport: failed
+
+    # Outbox et « failed » gardent du JSON et le nom public de l'événement : renommer une classe n'y perd rien.
+    serializer:
+        default_serializer: messenger.transport.symfony_serializer
+
+    # Un identifiant par message, que l'inbox retient, et un par histoire, que tous les services recopient.
+    identity_stamps: true
+
+    # RabbitMQ redonne un message dont le worker est mort. L'inbox écarte les doublons ; refuser ici le message l'ôterait
+    # de RabbitMQ avant de l'écrire dans « failed », donc le perdrait si la base est coupée.
+    reject_redelivered_messages: false
+
+    buses:
+        event.bus:
+            middleware:
+                # RefuseForgedEvent passe avant tous les autres : sa place est dans son attribut.
+                - App\Infrastructure\Messaging\RoutingKeyMiddleware
+                # Base injoignable : le message attend son retour, sans user ses relances.
+                - App\Infrastructure\Messaging\WaitForDatabase
+                # Tout ce que fait un handler est gardé ensemble, ou pas du tout : inbox, commande et événement dans l’outbox.
+                - doctrine_transaction
+
+    transports:
+        # Ce que le service publie attend ici, dans sa base : la réponse part si, et seulement si, la commande a changé.
+        # auto_setup=0 : la table vient d'une migration. Le message d'un relais tué est repris après 60 s.
+        outbox:
+            dsn: 'doctrine://default?queue_name=outbox&auto_setup=0&redeliver_timeout=60&get_notify_timeout=1000'
+            # RabbitMQ peut rester coupé longtemps : le relais essaie toujours, au plus toutes les 5 s.
+            retry_strategy: { max_retries: 1000000, delay: 1000, multiplier: 2, max_delay: 5000 }
+            # Base coupée : le worker patiente, au lieu de s'arrêter et de redémarrer en boucle.
+            cooldown_strategy: { failure_threshold: 1, delay: 1000, max_delay: 3000 }
+
+        events:
+            dsn: '%env(MESSENGER_AMQP_DSN)%'
+            serializer: messenger.transport.interop_serializer
+            outbox: outbox
+            options:
+                # RabbitMQ a tout créé à son démarrage, et ce compte n'en a pas le droit.
+                auto_setup: false
+                # Sans ce délai, la publication n'attend aucun accusé de réception.
+                confirm_timeout: 3
+                connect_timeout: 2
+                exchange: { name: events_orders, type: topic, arguments: { alternate-exchange: unrouted } }
+                queues: false
+
+        incoming:
+            dsn: '%env(MESSENGER_AMQP_DSN)%'
+            serializer: messenger.transport.interop_serializer
+            inbox: true
+            # Nouvelles tentatives après 0,5, 1, 2, 4 et 8 s. Aucun hasard : chaque attente a sa file, déjà créée par
+            # RabbitMQ, et une autre serait refusée. Des échecs simultanés reviennent donc ensemble. Jamais zéro : le
+            # message passerait alors par l'échangeur par défaut, interdit à ce compte.
+            retry_strategy: { max_retries: 5, delay: 500, multiplier: 2, jitter: 0 }
+            cooldown_strategy: { failure_threshold: 1, delay: 1000, max_delay: 3000 }
+            options:
+                auto_setup: false
+                confirm_timeout: 3
+                connect_timeout: 2
+                # Le retour des relances. Les événements des autres arrivent par leurs propres échangeurs.
+                exchange: { name: retry_orders, type: fanout }
+                # Où un message attend sa relance. Ces réglages le gardent même si RabbitMQ est tué pendant l'attente.
+                # Symfony redéclare la file à chaque envoi : exactement comme dans infra/rabbitmq/definitions.template.json.
+                delay:
+                    exchange_name: delays_orders
+                    queue_name_pattern: 'delay_orders_%%delay%%'
+                    arguments:
+                        x-queue-type: quorum
+                        x-dead-letter-strategy: at-least-once
+                        x-overflow: reject-publish
+                        x-dead-letter-exchange: retry_orders
+                        # Symfony donne toujours une durée de vie à la file, et ici rien ne la renouvelle : dix ans, le plus
+                        # que RabbitMQ accepte.
+                        x-expires: 315360000000
+                queues:
+                    orders:
+                        # « messenger:stats », le contrôle de santé, demande la file sans la créer : ce serait refusé.
+                        flags: !php/const AMQP_PASSIVE
+
+        failed:
+            dsn: 'doctrine://default?queue_name=failed&auto_setup=0'
+            # Par défaut, un message rejoué ici est supprimé après trois échecs. Avec ce nombre, il y reste jusqu'à sa
+            # réussite ou à « messenger:failed:remove ». Un seul est supprimé dès le premier rejeu : l'événement forgé.
+            retry_strategy: { max_retries: 1000000, delay: 60000, multiplier: 1 }
+
+    routing:
+        App\Infrastructure\Messaging\Published\Event: events
+
+when@test:
+    messenger:
+        transports:
+            # Avec le même sérialiseur : les tests lisent et écrivent le JSON qui passerait par RabbitMQ.
+            events: 'in-memory://?serialize=true'
+            incoming: 'in-memory://?serialize=true'

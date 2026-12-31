@@ -1,0 +1,16 @@
+# Qui a le droit d'utiliser quoi. Lancé avec --fail-on-uncovered : utiliser une classe hors de ces couches est une erreur.
+# Une classe hors couche que rien n'utilise lui échappe : LayersTest la refuse. Aucune exception.
+deptrac:
+    paths:
+        - ./src
+    layers:
+        - { name: Domain, collectors: [{ type: classLike, value: '^App\\Domain\\' }] }
+        - { name: Application, collectors: [{ type: classLike, value: '^App\\Application\\' }] }
+        - { name: Infrastructure, collectors: [{ type: classLike, value: '^App\\(Infrastructure\\|Migrations\\|Kernel$)' }] }
+        # La seule bibliothèque permise aux cas d'usage : l'horloge standard PSR-20.
+        - { name: Clock, collectors: [{ type: classLike, value: '^Psr\\Clock\\' }] }
+        - { name: Vendor, collectors: [{ type: classLike, value: '^(?!App\\)(?!Psr\\Clock\\)[^\\]+\\.+' }] }
+    ruleset:
+        Domain: []
+        Application: [Domain, Clock]
+        Infrastructure: [Domain, Application, Clock, Vendor]

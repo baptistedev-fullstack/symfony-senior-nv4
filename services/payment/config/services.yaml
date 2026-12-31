@@ -1,0 +1,24 @@
+# yaml-language-server: $schema=../vendor/symfony/dependency-injection/Loader/schema/services.schema.json
+services:
+    _defaults:
+        autowire: true
+        autoconfigure: true
+
+    App\:
+        resource: '../src/'
+        # Le métier n'est pas fait de services. Les messages non plus, mais ils restent dans la liste :
+        # c'est en les parcourant que Symfony lit leur nom public, dans #[AsMessage].
+        exclude: '../src/Domain/'
+
+    App\Application\PaymentDelay:
+        arguments: ['%env(PAYMENT_DELAY)%']
+
+when@test:
+    services:
+        # Les ports et les cas d'usage tels que l'application les branche, pour les tests.
+        App\Tests\Support\Ports: { autowire: true, public: true }
+        Monolog\Handler\TestHandler: { public: true }
+        # Répond à la place de l'API de la banque.
+        App\Tests\Support\SimulatedBank: { public: true }
+        # Dit qui a publié, ce que le transport en mémoire ignore.
+        App\Tests\Support\Broker: { autoconfigure: true, public: true }

@@ -1,0 +1,26 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "title": "order.refused.v1",
+    "description": "La commande est refusée, définitivement.",
+    "type": "object",
+    "required": [
+        "orderId",
+        "reason"
+    ],
+    "properties": {
+        "orderId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Relie les messages d'une même commande. Ne donne aucun pouvoir."
+        },
+        "reason": {
+            "enum": [
+                "stock",
+                "declined",
+                "expired",
+                "unreachable"
+            ],
+            "description": "Stock insuffisant, paiement refusé, délai dépassé ou banque injoignable"
+        }
+    }
+}

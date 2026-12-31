@@ -1,0 +1,9 @@
+// Les chemins partent de ce dossier. Le métier seul : ses propres tests doivent suffire à tuer les mutants.
+{
+    source: { directories: ["../src/Domain"] },
+    phpUnit: { configDir: "." },
+    testFrameworkOptions: "--testsuite=domaine",
+    mutators: { "@default": true },
+    logs: { text: "domaine.log" },
+    minMsi: 80,
+}

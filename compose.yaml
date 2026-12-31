@@ -1,0 +1,507 @@
+# Développement et essais. Les mots de passe ci-dessous ne servent que sur cette machine :
+# RabbitMQ et PostgreSQL ne publient aucun port.
+name: senior-nv4
+
+# Un compte par service, plus « essais », qui surveille et ne sert qu'aux essais d'ensemble.
+x-amqp-passwords: &amqp-passwords
+  ORDERS_AMQP_PASSWORD: "${ORDERS_AMQP_PASSWORD:-orders-amqp-dev}"
+  STOCK_AMQP_PASSWORD: "${STOCK_AMQP_PASSWORD:-stock-amqp-dev}"
+  PAYMENT_AMQP_PASSWORD: "${PAYMENT_AMQP_PASSWORD:-payment-amqp-dev}"
+  NOTIFICATION_AMQP_PASSWORD: "${NOTIFICATION_AMQP_PASSWORD:-notification-amqp-dev}"
+  ESSAIS_AMQP_PASSWORD: "${ESSAIS_AMQP_PASSWORD:-essais-amqp-dev}"
+
+x-db-passwords: &db-passwords
+  ORDERS_DB_PASSWORD: "${ORDERS_DB_PASSWORD:-orders-db-dev}"
+  STOCK_DB_PASSWORD: "${STOCK_DB_PASSWORD:-stock-db-dev}"
+  PAYMENT_DB_PASSWORD: "${PAYMENT_DB_PASSWORD:-payment-db-dev}"
+  NOTIFICATION_DB_PASSWORD: "${NOTIFICATION_DB_PASSWORD:-notification-db-dev}"
+  ESSAIS_DB_PASSWORD: "${ESSAIS_DB_PASSWORD:-essais-db-dev}"
+
+# Partagés par la banque et le Paiement. Visibles comme tels : ils ne servent que sur cette machine.
+x-bank: &bank-shared
+  BANK_API_TOKEN: "${BANK_API_TOKEN:-bank-api-token-dev}"
+  BANK_WEBHOOK_SECRET: "${BANK_WEBHOOK_SECRET:-whsec_c2VjcmV0LXdlYmhvb2stZGUtZGV2ZWxvcHBlbWVudA==}"
+  # L'adresse de la banque vue du navigateur, qui est dans les liens de paiement, et celle vue des conteneurs.
+  BANK_PUBLIC_URL: "${BANK_PUBLIC_URL:-http://127.0.0.1:${BANK_PORT:-8085}}"
+  BANK_INTERNAL_URL: "http://bank:8080"
+
+# Coupées par défaut. Pour les voir dans Grafana, http://127.0.0.1:8087 :
+#   OTEL_SDK_DISABLED=false docker compose --profile traces up -d --wait
+x-traces: &traces
+  OTEL_SDK_DISABLED: "${OTEL_SDK_DISABLED:-true}"
+
+x-dev: &dev
+  build:
+    context: .
+    target: dev
+  image: senior-nv4-dev
+
+services:
+  rabbitmq:
+    # rabbitmq:4-management-alpine (4.4.2)
+    image: rabbitmq@sha256:6d46b6db6905068152b2930d3301ec7a8ab5ed4b287e2c8f57f23c86a338cd5a
+    # Le nom de la machine fait partie du nom du nœud : s'il changeait, RabbitMQ ne retrouverait pas ses files.
+    hostname: rabbitmq
+    entrypoint: ["sh", "/infra/demarrer.sh"]
+    environment: *amqp-passwords
+    healthcheck:
+      # Les ports ne s'ouvrent qu'une fois les files et les comptes créés. Deux secondes de plus : une file toute neuve peut
+      # encore perdre un message si RabbitMQ est tué.
+      # Jamais avant le serveur : lancé par root, « rabbitmq-diagnostics » créerait un cookie que RabbitMQ ne peut pas lire.
+      test: ["CMD-SHELL", "[ -s /var/lib/rabbitmq/.erlang.cookie ] && rabbitmq-diagnostics -q check_port_connectivity && sleep 2"]
+      interval: 30s
+      timeout: 10s
+      start_period: 60s
+      start_interval: 2s
+      retries: 3
+    volumes:
+      - ./infra/rabbitmq:/infra:ro
+      - rabbitmq_data:/var/lib/rabbitmq
+
+  postgres:
+    # postgres:16-alpine
+    image: postgres@sha256:20edbde7749f822887a1a022ad526fde0a47d6b2be9a8364433605cf65099416
+    # Une erreur garde son message, sans la requête ni la ligne refusée : elles peuvent porter un email ou une référence.
+    command: ["postgres", "-c", "log_min_error_statement=panic", "-c", "log_error_verbosity=terse"]
+    environment:
+      <<: *db-passwords
+      POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:-postgres-dev}"
+    healthcheck:
+      # Par le réseau : par le socket, la base répondrait pendant son initialisation, avant d'ouvrir son port.
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres"]
+      interval: 2s
+      timeout: 5s
+      retries: 30
+    volumes:
+      # Lu une seule fois, quand le volume est vide.
+      - ./infra/postgres/creer-bases.sh:/docker-entrypoint-initdb.d/creer-bases.sh:ro
+      - postgres_data:/var/lib/postgresql/data
+
+  # Reçoit tous les emails et n'en transmet aucun : http://127.0.0.1:8086
+  mailpit:
+    # axllent/mailpit:v1.35.1
+    image: axllent/mailpit@sha256:1f1a10999bb1ff72519f4d2693b1e08d878dd90f3beeb6abb5ecf1889f960721
+    environment:
+      # Sans limite : au-delà de 500 emails, il jetterait les plus anciens, et le bilan les croirait perdus.
+      MP_MAX_MESSAGES: 0
+      # Un autre nom reçoit 403 : une page venue d'ailleurs ne lit pas les emails. « mailpit » sert au bilan.
+      MP_ALLOWED_HOSTS: "127.0.0.1,localhost,mailpit"
+    ports:
+      - "127.0.0.1:${MAILPIT_PORT:-8086}:8025"
+
+  # Lancé à la demande : ./service stock composer test
+  stock:
+    <<: *dev
+    profiles: [tools]
+    environment: &stock-env
+      <<: *traces
+      DATABASE_URL: "postgresql://stock:${STOCK_DB_PASSWORD:-stock-db-dev}@postgres:5432/stock?serverVersion=16&charset=utf8"
+      MESSENGER_AMQP_DSN: "amqp://stock:${STOCK_AMQP_PASSWORD:-stock-amqp-dev}@rabbitmq:5672/%2f"
+    volumes:
+      - ./services/stock:/app
+      - ./contracts:/contracts:ro
+      # Les files de délai que RabbitMQ crée : DelayQueuesTest les compare aux relances du service.
+      - ./infra/rabbitmq/definitions.template.json:/definitions.json:ro
+
+  # Prépare la base, puis s'arrête. Le relais et le worker attendent sa réussite.
+  stock-migrate:
+    <<: *dev
+    command: ["sh", "-c", "php bin/console doctrine:migrations:migrate --no-interaction --allow-no-migration && php bin/console app:stock:install"]
+    environment: *stock-env
+    volumes: &stock-code
+      - ./services/stock:/app
+    depends_on:
+      postgres: { condition: service_healthy }
+
+  # Porte à RabbitMQ ce qui attend dans l'outbox. Il s'arrête chaque heure, ou au-delà de 96 Mo, et Compose le relance.
+  stock-relay:
+    <<: *dev
+    command: ["php", "bin/console", "messenger:consume", "outbox", "--time-limit=3600", "--memory-limit=96M"]
+    environment: *stock-env
+    volumes: *stock-code
+    restart: unless-stopped
+    # Le temps de finir le message en cours.
+    stop_grace_period: 30s
+    healthcheck: &worker-health
+      # « messenger:stats » relit la file du worker : la base ou RabbitMQ répond, et la configuration est bonne.
+      test: ["CMD", "php", "bin/console", "messenger:stats", "outbox"]
+      interval: 30s
+      timeout: 10s
+      start_period: 30s
+      start_interval: 3s
+      retries: 3
+    depends_on: &worker-needs
+      stock-migrate: { condition: service_completed_successfully }
+      rabbitmq: { condition: service_healthy }
+
+  # Traite les événements des autres services.
+  stock-worker:
+    <<: *dev
+    command: ["php", "bin/console", "messenger:consume", "incoming", "--time-limit=3600", "--memory-limit=96M"]
+    environment: *stock-env
+    volumes: *stock-code
+    restart: unless-stopped
+    # Le temps de finir le message en cours.
+    stop_grace_period: 30s
+    healthcheck:
+      <<: *worker-health
+      test: ["CMD", "php", "bin/console", "messenger:stats", "incoming"]
+    depends_on: *worker-needs
+
+  # Les pages de la boutique : http://127.0.0.1:8084. Il n'attend pas RabbitMQ : on commande aussi sans lui.
+  orders:
+    <<: *dev
+    environment: &orders-env
+      <<: *traces
+      DATABASE_URL: "postgresql://orders:${ORDERS_DB_PASSWORD:-orders-db-dev}@postgres:5432/orders?serverVersion=16&charset=utf8"
+      MESSENGER_AMQP_DSN: "amqp://orders:${ORDERS_AMQP_PASSWORD:-orders-amqp-dev}@rabbitmq:5672/%2f"
+      # L'adresse de la boutique et celle de la banque, telles que le navigateur les voit.
+      DEFAULT_URI: "${SHOP_PUBLIC_URL:-http://127.0.0.1:${ORDERS_PORT:-8084}}"
+      BANK_PUBLIC_URL: "${BANK_PUBLIC_URL:-http://127.0.0.1:${BANK_PORT:-8085}}"
+    volumes:
+      - ./services/orders:/app
+      - ./contracts:/contracts:ro
+      # Les files de délai que RabbitMQ crée : DelayQueuesTest les compare aux relances du service.
+      - ./infra/rabbitmq/definitions.template.json:/definitions.json:ro
+    ports:
+      - "127.0.0.1:${ORDERS_PORT:-8084}:8080"
+    restart: unless-stopped
+    # PHP répond, sans toucher la base : une panne de la base ne doit pas faire redémarrer un site sain.
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "--silent", "--max-time", "4", "--output", "/dev/null", "http://127.0.0.1:8080/sante/vivant"]
+      interval: 30s
+      timeout: 5s
+      start_period: 20s
+      start_interval: 1s
+      retries: 3
+    depends_on:
+      orders-migrate: { condition: service_completed_successfully }
+
+  orders-migrate:
+    <<: *dev
+    command: ["php", "bin/console", "doctrine:migrations:migrate", "--no-interaction", "--allow-no-migration"]
+    environment: *orders-env
+    volumes: &orders-code
+      - ./services/orders:/app
+    depends_on:
+      postgres: { condition: service_healthy }
+
+  orders-relay:
+    <<: *dev
+    command: ["php", "bin/console", "messenger:consume", "outbox", "--time-limit=3600", "--memory-limit=96M"]
+    environment: *orders-env
+    volumes: *orders-code
+    restart: unless-stopped
+    stop_grace_period: 30s
+    healthcheck: *worker-health
+    depends_on: &orders-needs
+      orders-migrate: { condition: service_completed_successfully }
+      rabbitmq: { condition: service_healthy }
+
+  orders-worker:
+    <<: *dev
+    command: ["php", "bin/console", "messenger:consume", "incoming", "--time-limit=3600", "--memory-limit=96M"]
+    environment: *orders-env
+    volumes: *orders-code
+    restart: unless-stopped
+    stop_grace_period: 30s
+    healthcheck:
+      <<: *worker-health
+      test: ["CMD", "php", "bin/console", "messenger:stats", "incoming"]
+    depends_on: *orders-needs
+
+  # Reçoit les webhooks de la banque, par le réseau interne : aucun port publié. Il n'attend pas RabbitMQ : un webhook
+  # ne demande que la base.
+  payment:
+    <<: *dev
+    environment: &payment-env
+      <<: [*traces, *bank-shared]
+      DATABASE_URL: "postgresql://payment:${PAYMENT_DB_PASSWORD:-payment-db-dev}@postgres:5432/payment?serverVersion=16&charset=utf8"
+      MESSENGER_AMQP_DSN: "amqp://payment:${PAYMENT_AMQP_PASSWORD:-payment-amqp-dev}@rabbitmq:5672/%2f"
+      # Le temps donné au client pour payer, en durée ISO 8601.
+      PAYMENT_DELAY: "${PAYMENT_DELAY:-PT15M}"
+    volumes:
+      - ./services/payment:/app
+      - ./contracts:/contracts:ro
+      # Les files de délai que RabbitMQ crée : DelayQueuesTest les compare aux relances du service.
+      - ./infra/rabbitmq/definitions.template.json:/definitions.json:ro
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "--silent", "--max-time", "4", "--output", "/dev/null", "http://127.0.0.1:8080/sante/vivant"]
+      interval: 30s
+      timeout: 5s
+      start_period: 20s
+      start_interval: 1s
+      retries: 3
+    depends_on:
+      payment-migrate: { condition: service_completed_successfully }
+
+  # Contrôle les réglages, puis prépare la base. Tout le service attend sa réussite.
+  payment-migrate:
+    <<: *dev
+    command: ["sh", "-c", "php bin/console app:payment:check && php bin/console doctrine:migrations:migrate --no-interaction --allow-no-migration"]
+    environment: *payment-env
+    volumes: &payment-code
+      - ./services/payment:/app
+    depends_on:
+      postgres: { condition: service_healthy }
+
+  payment-relay:
+    <<: *dev
+    command: ["php", "bin/console", "messenger:consume", "outbox", "--time-limit=3600", "--memory-limit=96M"]
+    environment: *payment-env
+    volumes: *payment-code
+    restart: unless-stopped
+    stop_grace_period: 30s
+    healthcheck: *worker-health
+    depends_on: &payment-needs
+      payment-migrate: { condition: service_completed_successfully }
+      rabbitmq: { condition: service_healthy }
+
+  payment-worker:
+    <<: *dev
+    command: ["php", "bin/console", "messenger:consume", "incoming", "--time-limit=3600", "--memory-limit=96M"]
+    environment: *payment-env
+    volumes: *payment-code
+    restart: unless-stopped
+    stop_grace_period: 30s
+    healthcheck:
+      <<: *worker-health
+      test: ["CMD", "php", "bin/console", "messenger:stats", "incoming"]
+    depends_on: *payment-needs
+
+  # Les travaux internes : reporter les webhooks, contrôler les dates limites, appeler la banque. Dans cet ordre : un appel
+  # à la banque peut durer cinq secondes, et le reste ne doit pas attendre derrière tous les autres.
+  # Il n'attend ni RabbitMQ ni la banque.
+  payment-jobs:
+    <<: *dev
+    command: ["php", "bin/console", "messenger:consume", "jobs", "bank_requests", "bank_refunds", "--time-limit=3600", "--memory-limit=96M"]
+    environment: *payment-env
+    volumes: *payment-code
+    restart: unless-stopped
+    stop_grace_period: 30s
+    healthcheck:
+      <<: *worker-health
+      test: ["CMD", "php", "bin/console", "messenger:stats", "jobs", "bank_requests", "bank_refunds"]
+    depends_on:
+      payment-migrate: { condition: service_completed_successfully }
+
+  # La banque simulée, un outil d'essai hors des services : http://127.0.0.1:8085. Aucun argent réel.
+  # Elle n'attend ni RabbitMQ, ni PostgreSQL, ni Paiement : ses webhooks patientent tant qu'il ne répond pas.
+  bank:
+    <<: *dev
+    environment: &bank-env
+      <<: *bank-shared
+      # La boutique telle que le navigateur la voit, la même que pour Commande : la banque ne renvoie que là.
+      SHOP_PUBLIC_URL: "${SHOP_PUBLIC_URL:-http://127.0.0.1:${ORDERS_PORT:-8084}}"
+      PAYMENT_WEBHOOK_URL: "${PAYMENT_WEBHOOK_URL:-http://payment:8080/webhook/bank}"
+      # SQLite, dans un volume partagé par le site et son worker.
+      DATABASE_URL: "sqlite:////data/bank.db"
+    volumes: &bank-code
+      - ./tools/fake-bank:/app
+      - bank_data:/data
+    ports:
+      - "127.0.0.1:${BANK_PORT:-8085}:8080"
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "--silent", "--max-time", "4", "--output", "/dev/null", "http://127.0.0.1:8080/sante/vivant"]
+      interval: 30s
+      timeout: 5s
+      start_period: 20s
+      start_interval: 1s
+      retries: 3
+    depends_on:
+      bank-migrate: { condition: service_completed_successfully }
+
+  # Contrôle les jetons et les adresses, puis prépare la base. Le site et le worker attendent sa réussite.
+  bank-migrate:
+    <<: *dev
+    command: ["sh", "-c", "php bin/console app:bank:check && php bin/console doctrine:migrations:migrate --no-interaction --allow-no-migration"]
+    environment: *bank-env
+    volumes: *bank-code
+
+  # Envoie les webhooks et encaisse les paiements « après le délai ».
+  bank-worker:
+    <<: *dev
+    command: ["php", "bin/console", "app:bank:run", "--time-limit=3600", "-v"]
+    environment: *bank-env
+    volumes: *bank-code
+    restart: unless-stopped
+    # Le temps de finir l'envoi en cours.
+    stop_grace_period: 10s
+    healthcheck:
+      <<: *worker-health
+      test: ["CMD", "php", "bin/console", "dbal:run-sql", "SELECT COUNT(*) FROM outgoing_webhook"]
+    depends_on:
+      bank-migrate: { condition: service_completed_successfully }
+
+  # Lancé à la demande : ./service notification composer test
+  notification:
+    <<: *dev
+    profiles: [tools]
+    environment: &notification-env
+      <<: *traces
+      DATABASE_URL: "postgresql://notification:${NOTIFICATION_DB_PASSWORD:-notification-db-dev}@postgres:5432/notification?serverVersion=16&charset=utf8"
+      MESSENGER_AMQP_DSN: "amqp://notification:${NOTIFICATION_AMQP_PASSWORD:-notification-amqp-dev}@rabbitmq:5672/%2f"
+      # Mailpit et rien d'autre, sans variable pour le changer : aucun email ne sort de la machine.
+      # Cinq secondes au plus pour répondre : l'envoi tient le verrou de la commande.
+      MAILER_DSN: "smtp://mailpit:1025?timeout=5"
+      # La boutique telle que le navigateur la voit : l'adresse des liens des emails.
+      SHOP_PUBLIC_URL: "${SHOP_PUBLIC_URL:-http://127.0.0.1:${ORDERS_PORT:-8084}}"
+    volumes:
+      - ./services/notification:/app
+      - ./contracts:/contracts:ro
+      # Les files de délai que RabbitMQ crée : DelayQueuesTest les compare aux relances du service.
+      - ./infra/rabbitmq/definitions.template.json:/definitions.json:ro
+
+  notification-migrate:
+    <<: *dev
+    command: ["php", "bin/console", "doctrine:migrations:migrate", "--no-interaction", "--allow-no-migration"]
+    environment: *notification-env
+    volumes: &notification-code
+      - ./services/notification:/app
+    depends_on:
+      postgres: { condition: service_healthy }
+
+  # Traite les événements des autres services et envoie les emails. Ce service ne publie rien : ni outbox, ni relais.
+  # Il n'attend pas Mailpit : les événements se gardent, et les emails partent quand le serveur répond.
+  notification-worker:
+    <<: *dev
+    command: ["php", "bin/console", "messenger:consume", "incoming", "--time-limit=3600", "--memory-limit=96M"]
+    environment: *notification-env
+    volumes: *notification-code
+    restart: unless-stopped
+    stop_grace_period: 30s
+    healthcheck:
+      <<: *worker-health
+      test: ["CMD", "php", "bin/console", "messenger:stats", "incoming"]
+    depends_on:
+      notification-migrate: { condition: service_completed_successfully }
+      rabbitmq: { condition: service_healthy }
+      mailpit: { condition: service_started }
+
+  # Lancé à la demande, avec toute la pile : ./service system-tests vendor/bin/phpunit
+  # Il n'a pas la prise de Docker, qui donnerait toute la machine : couper un service est le travail des scripts de tests/.
+  system-tests:
+    <<: *dev
+    profiles: [tools]
+    environment:
+      <<: [*amqp-passwords, *db-passwords]
+      BANK_API_TOKEN: "${BANK_API_TOKEN:-bank-api-token-dev}"
+      # Sans valeur ici : donnée par ./service et par les scripts de tests/.
+      REPOSITORY_ROOT:
+      # Les adresses que le navigateur voit : la boutique et la banque refusent un formulaire venu d'ailleurs.
+      SHOP_PUBLIC_URL: "${SHOP_PUBLIC_URL:-http://127.0.0.1:${ORDERS_PORT:-8084}}"
+      BANK_PUBLIC_URL: "${BANK_PUBLIC_URL:-http://127.0.0.1:${BANK_PORT:-8085}}"
+    volumes:
+      - ./tools/system-tests:/app
+      # « create_host_path: false » : un fichier absent est une erreur, et non un dossier vide créé à sa place.
+      - { type: bind, source: ./contracts, target: /contracts, read_only: true, bind: { create_host_path: false } }
+      # Comparés entre eux : la carte des événements, les classes des services et leur code recopié. Et leurs journaux.
+      - { type: bind, source: ./docs, target: /docs, read_only: true, bind: { create_host_path: false } }
+      - { type: bind, source: ./services, target: /services, read_only: true, bind: { create_host_path: false } }
+      # Ce que ProductionSetupTest contrôle, sans construire d'image.
+      - { type: bind, source: ./compose.yaml, target: /compose.yaml, read_only: true, bind: { create_host_path: false } }
+      - { type: bind, source: ./compose.prod.yaml, target: /compose.prod.yaml, read_only: true, bind: { create_host_path: false } }
+      - { type: bind, source: ./Dockerfile, target: /Dockerfile, read_only: true, bind: { create_host_path: false } }
+      - { type: bind, source: ./docker, target: /docker, read_only: true, bind: { create_host_path: false } }
+      - { type: bind, source: ./infra, target: /infra, read_only: true, bind: { create_host_path: false } }
+      - { type: bind, source: ./tools/fake-bank, target: /fake-bank, read_only: true, bind: { create_host_path: false } }
+      - { type: bind, source: ./.gitignore, target: /depot.gitignore, read_only: true, bind: { create_host_path: false } }
+      # Et ce que CiWorkflowTest contrôle.
+      - { type: bind, source: ./.github, target: /.github, read_only: true, bind: { create_host_path: false } }
+      - { type: bind, source: ./tests, target: /tests, read_only: true, bind: { create_host_path: false } }
+      - { type: bind, source: ./.trivyignore.yaml, target: /.trivyignore.yaml, read_only: true, bind: { create_host_path: false } }
+      # Et ce que DocsConsistencyTest compare à la documentation, à la même place que dans le dépôt. Nommé un à un : les
+      # secrets de « .env.local » n'ont rien à faire ici.
+      - { type: bind, source: ./.dockerignore, target: /depot/.dockerignore, read_only: true, bind: { create_host_path: false } }
+      - { type: bind, source: ./.editorconfig, target: /depot/.editorconfig, read_only: true, bind: { create_host_path: false } }
+      - { type: bind, source: ./.github, target: /depot/.github, read_only: true, bind: { create_host_path: false } }
+      - { type: bind, source: ./.gitignore, target: /depot/.gitignore, read_only: true, bind: { create_host_path: false } }
+      - { type: bind, source: ./.trivyignore.yaml, target: /depot/.trivyignore.yaml, read_only: true, bind: { create_host_path: false } }
+      - { type: bind, source: ./AGENTS.md, target: /depot/AGENTS.md, read_only: true, bind: { create_host_path: false } }
+      - { type: bind, source: ./Dockerfile, target: /depot/Dockerfile, read_only: true, bind: { create_host_path: false } }
+      - { type: bind, source: ./LICENSE, target: /depot/LICENSE, read_only: true, bind: { create_host_path: false } }
+      - { type: bind, source: ./README.md, target: /depot/README.md, read_only: true, bind: { create_host_path: false } }
+      - { type: bind, source: ./compose.prod.yaml, target: /depot/compose.prod.yaml, read_only: true, bind: { create_host_path: false } }
+      - { type: bind, source: ./compose.yaml, target: /depot/compose.yaml, read_only: true, bind: { create_host_path: false } }
+      - { type: bind, source: ./contracts, target: /depot/contracts, read_only: true, bind: { create_host_path: false } }
+      - { type: bind, source: ./docker, target: /depot/docker, read_only: true, bind: { create_host_path: false } }
+      - { type: bind, source: ./docs, target: /depot/docs, read_only: true, bind: { create_host_path: false } }
+      - { type: bind, source: ./infra, target: /depot/infra, read_only: true, bind: { create_host_path: false } }
+      - { type: bind, source: ./service, target: /depot/service, read_only: true, bind: { create_host_path: false } }
+      - { type: bind, source: ./services, target: /depot/services, read_only: true, bind: { create_host_path: false } }
+      - { type: bind, source: ./tests, target: /depot/tests, read_only: true, bind: { create_host_path: false } }
+      - { type: bind, source: ./tools, target: /depot/tools, read_only: true, bind: { create_host_path: false } }
+
+  # Garde les traces. Aucun service ne l'attend : arrêté, il ne fait perdre que des traces.
+  tempo:
+    <<: &locked
+      restart: unless-stopped
+      read_only: true
+      cap_drop: [ALL]
+      security_opt: ["no-new-privileges:true"]
+    profiles: [traces]
+    # grafana/tempo:3.1.2
+    image: grafana/tempo@sha256:9864b014568ad47fb5e8aab0a7b177c93fd4c0de73d80b2d7375a17cf0b0a731
+    command: ["-target=all", "-config.file=/etc/tempo/tempo.yaml"]
+    volumes:
+      - ./infra/observabilite/tempo.yaml:/etc/tempo/tempo.yaml:ro
+      - tempo_data:/var/tempo
+    healthcheck:
+      test: ["CMD", "/tempo", "-health"]
+      interval: 5s
+      timeout: 5s
+      retries: 24
+
+  # Montre les traces : http://127.0.0.1:8087, page « Explore ».
+  grafana:
+    <<: *locked
+    profiles: [traces]
+    # grafana/grafana:13.4.1
+    image: grafana/grafana@sha256:5733544633c2af3000acf7cb689848aaa9a87f8562d15e3f27b3f0f1341263a7
+    environment:
+      # Un autre nom que 127.0.0.1 est refusé : une page web pourrait sinon y faire pointer le sien, et lire les traces.
+      GF_SERVER_DOMAIN: 127.0.0.1
+      GF_SERVER_ENFORCE_DOMAIN: "true"
+      GF_SERVER_ROOT_URL: "http://127.0.0.1:${GRAFANA_PORT:-8087}/"
+      # Sans compte, car le port n'est ouvert que sur cette machine. VIEWERS_CAN_EDIT ouvre la page « Explore ».
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+      GF_USERS_VIEWERS_CAN_EDIT: "true"
+      GF_AUTH_DISABLE_LOGIN_FORM: "true"
+      GF_AUTH_BASIC_ENABLED: "false"
+      GF_SECURITY_DISABLE_INITIAL_ADMIN_CREATION: "true"
+      GF_USERS_DEFAULT_LANGUAGE: fr-FR
+      # Rien vers Internet : ni statistiques, ni mises à jour, ni actualités, ni greffons.
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES: "false"
+      GF_ANALYTICS_FEEDBACK_LINKS_ENABLED: "false"
+      GF_NEWS_NEWS_FEED_ENABLED: "false"
+      GF_SECURITY_DISABLE_GRAVATAR: "true"
+      GF_PLUGINS_PREINSTALL_DISABLED: "true"
+      GF_PLUGINS_PLUGIN_ADMIN_ENABLED: "false"
+      GF_PLUGINS_PUBLIC_KEY_RETRIEVAL_DISABLED: "true"
+      GF_LOG_LEVEL: warn
+    ports:
+      - "127.0.0.1:${GRAFANA_PORT:-8087}:3000"
+    volumes:
+      - ./infra/observabilite/grafana/sources.yaml:/etc/grafana/provisioning/datasources/sources.yaml:ro
+      - grafana_data:/var/lib/grafana
+    tmpfs:
+      - /tmp:mode=1777,size=64m
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "--silent", "--max-time", "4", "--output", "/dev/null", "http://127.0.0.1:3000/api/health"]
+      interval: 5s
+      timeout: 5s
+      retries: 24
+    depends_on:
+      tempo: { condition: service_healthy }
+
+volumes:
+  rabbitmq_data:
+  postgres_data:
+  bank_data:
+  tempo_data:
+  grafana_data:

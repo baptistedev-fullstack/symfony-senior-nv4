@@ -1,0 +1,7 @@
+# Failles acceptées pour un temps par tests/scanner-images.sh. Vide : aucune.
+# Avant d'en ajouter une, essayez de monter la version. Chaque entrée dit pourquoi et jusqu'à quand, 30 jours au plus :
+#
+#   - id: CVE-2027-00000
+#     statement: Le module touché n'est pas chargé par l'application.
+#     expired_at: 2027-01-31
+vulnerabilities: []

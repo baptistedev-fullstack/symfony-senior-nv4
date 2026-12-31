@@ -1,0 +1,25 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "title": "payment.failed.v1",
+    "description": "Le paiement a échoué, définitivement.",
+    "type": "object",
+    "required": [
+        "orderId",
+        "reason"
+    ],
+    "properties": {
+        "orderId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Relie les messages d'une même commande. Ne donne aucun pouvoir."
+        },
+        "reason": {
+            "enum": [
+                "declined",
+                "expired",
+                "unreachable"
+            ],
+            "description": "Paiement refusé, délai dépassé ou banque injoignable"
+        }
+    }
+}
