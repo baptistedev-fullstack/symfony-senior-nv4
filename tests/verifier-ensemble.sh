@@ -38,6 +38,8 @@ memoire
 for adresse in "$ORDERS_PORT/" "$BANK_PORT/sante/vivant" "$MAILPIT_PORT/" "$GRAFANA_PORT/api/health"; do
     curl --fail --silent --max-time 5 --output /dev/null "http://127.0.0.1:$adresse" || echec "rien ne répond sur 127.0.0.1:$adresse."
 done
+# Une page venue d'ailleurs ne lit pas les emails en faisant pointer son nom vers cette machine.
+[ "$(curl --silent --max-time 5 --output /dev/null --write-out '%{http_code}' --header 'Host: pirate.example' "http://127.0.0.1:$MAILPIT_PORT/api/v1/messages")" = 403 ] || echec 'Mailpit répond à un autre nom que le sien.'
 # Grafana sait lire la trace, et pas seulement s'afficher.
 trace="$(sql orders 'SELECT id FROM orders ORDER BY placed_at DESC LIMIT 1' | tr -d -)"
 curl --fail --silent --max-time 10 --output "$temporaire/trace" "http://127.0.0.1:$GRAFANA_PORT/api/datasources/proxy/uid/tempo/api/v2/traces/$trace" || echec 'Grafana ne répond pas.'
@@ -74,6 +76,13 @@ attendu 0 "$temoin" 'un journal propre'
 : >"$temoin"
 attendu 2 "$temoin" 'un journal vide'
 attendu 2 "$temporaire/absent" 'un journal absent'
+
+# Ce que la CI publierait d'un échec : les mêmes emails et références, masqués. Le reste de la ligne est gardé.
+{ sql orders "SELECT 'GET /commande/' || reference FROM orders"; sql notification "SELECT 'a ' || email || ' b ' || replace(email, '@', '%40') || ' fin' FROM customer WHERE email IS NOT NULL"; } >"$temoin"
+attendu 1 "$temoin" 'les emails et les références en clair'
+masquer <"$temoin" >"$temoin-masque"
+attendu 0 "$temoin-masque" 'les emails et les références masqués'
+grep -qxF 'GET /commande/(référence)' "$temoin-masque" && grep -qxF 'a (email) b (email) fin' "$temoin-masque" || echec 'le masque ôte trop, ou pas assez.'
 
 # Un journal à la fois : vide, il se cacherait derrière les autres.
 docker compose --profile '*' logs --no-color >"$temporaire/conteneurs" 2>&1 || echec 'les journaux des conteneurs ne se lisent pas.'

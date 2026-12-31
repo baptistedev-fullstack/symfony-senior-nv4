@@ -62,7 +62,7 @@ Les vraies images, lancées par [compose.prod.yaml](../compose.prod.yaml). Un jo
 | Charger les images et vérifier que ce sont celles qui ont été construites | Compare les identifiants |
 | Installer les dépendances | Pour le bilan et les essais d'ensemble |
 | Lancer le script | Arrêté après dix-huit minutes s'il est bloqué |
-| Garder les journaux d'un échec | Sept jours, pour comprendre |
+| Garder les journaux d'un échec | Sept jours, pour comprendre. Les emails, les références et les secrets y sont masqués |
 
 Les scripts, dans l'ordre du fichier. La durée est mesurée sur un Mac.
 

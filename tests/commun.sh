@@ -30,7 +30,7 @@ compose() {
     return "$code"
 }
 # Ce que « ./service » donne aussi : la racine du dépôt, pour DocsConsistencyTest.
-REPOSITORY_ROOT="$(git ls-files --cached --others --exclude-standard 2>/dev/null | cut -d/ -f1 | sort -u || true)"
+REPOSITORY_ROOT="$(git -c core.quotePath=false ls-files --cached --others --exclude-standard 2>/dev/null | cut -d/ -f1 | sort -u || true)"
 export REPOSITORY_ROOT
 essais() { compose run --rm --no-deps -T system-tests "$@"; }
 parcours() { essais bin/parcours "$@"; }
@@ -103,11 +103,31 @@ sans_fuite() {
     esac
 }
 
-# Ce qu'il faut pour comprendre un échec, avant que la pile disparaisse. Ni les secrets, ni les listes d'emails.
+# Recopie l'entrée sans les emails, les références ni les secrets tirés pour la pile. Un essai peut échouer justement parce
+# qu'un journal en contient, et la CI publie ce qui est gardé. Les valeurs de développement, publiques, restent.
+masquer() {
+    { cat "$temporaire/secrets.env" 2>/dev/null || true; printf 'A=%s\nB=%s\n' "${ESSAIS_AMQP_PASSWORD:-}" "${ESSAIS_DB_PASSWORD:-}"; } |
+        sed -n 's/^[A-Z_]*=//; /./{ s/[][\.*^$|]/\\&/g; s/.*/s|&|(secret)|g/p; }' >"$temporaire/masques" || return 1
+    # L'arobase peut être encodée. PostgreSQL recopie des lignes entières, parfois coupées, après « DETAIL ».
+    LC_ALL=C sed -f "$temporaire/masques" | LC_ALL=C sed -E \
+        -e 's/[^]["<>(),;:=&\\[:space:]]+(@|%(25)*40|\\u0040)([A-Za-z0-9_-]+(\.[A-Za-z0-9_-]+)+|\[[^]]*\])/(email)/g' \
+        -e 's/camille\.[0-9a-f]+/(email)/g' -e 's/[Cc]-[0-9A-Za-z]{16}/(référence)/g' -e 's/DETAIL:.*/DETAIL: (masqué)/'
+}
+
+# Ce qu'il faut pour comprendre un échec, avant que la pile disparaisse. Rien n'y est écrit sans passer par « masquer ».
 garder_les_journaux() {
+    local nom dossier
     mkdir -p "$journaux" || return 1
-    docker compose --profile '*' logs --no-color --timestamps >"$journaux/conteneurs.log" 2>&1 || return 1
-    cp "$temporaire"/{banque,coupures,faites,joueur,k6} "$journaux/" 2>/dev/null || true
+    docker compose --profile '*' logs --no-color --timestamps 2>&1 | masquer >"$journaux/conteneurs.log" || return 1
+    for nom in banque coupures faites joueur k6 sans-traces; do
+        [ ! -f "$temporaire/$nom" ] || masquer <"$temporaire/$nom" >"$journaux/$nom" || return 1
+    done
+    # En développement, les applications écrivent dans leur dossier. En production, ces fichiers seraient ceux d'une autre pile.
+    if [ -z "${COMPOSE_FILE:-}" ]; then
+        for dossier in services/{orders,stock,payment,notification} tools/fake-bank; do
+            [ ! -f "$dossier/var/log/dev.log" ] || masquer <"$dossier/var/log/dev.log" >"$journaux/dev-${dossier##*/}.log" || return 1
+        done
+    fi
     echo "Journaux gardés dans $journaux" >&2
 }
 

@@ -28,7 +28,7 @@ if ! grep -qx -- "$name" <<<"$available"; then
 fi
 
 # DocsConsistencyTest ne voit pas un nouveau fichier à la racine : Git lui en donne la liste. Vide hors d'un dépôt Git.
-REPOSITORY_ROOT="$(git -C "$(dirname "$0")" ls-files --cached --others --exclude-standard 2>/dev/null | cut -d/ -f1 | sort -u || true)"
+REPOSITORY_ROOT="$(git -C "$(dirname "$0")" -c core.quotePath=false ls-files --cached --others --exclude-standard 2>/dev/null | cut -d/ -f1 | sort -u || true)"
 export REPOSITORY_ROOT
 
 # Sans les dépendances : « composer install » doit marcher avant que la base ait son schéma.
