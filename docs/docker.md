@@ -206,7 +206,7 @@ Les traces sont coupées par défaut, et absentes de la production : Grafana et 
 
 Les sites n'écoutent que sur votre machine. Cela ne suffit pas : votre navigateur y est aussi, et il ouvre des pages venues d'ailleurs. Une page piégée peut faire pointer son propre nom vers `127.0.0.1`, puis lire et envoyer les formulaires de la boutique. C'est le ***DNS rebinding***.
 
-La défense : la boutique et la banque comparent l'en-tête `Host` à leur adresse connue. Tout autre nom reçoit 400. Le réglage est `trusted_hosts`, dans [framework.yaml](../services/orders/config/packages/framework.yaml).
+La défense : la boutique et la banque comparent l'en-tête `Host` à leur adresse connue. Tout autre nom reçoit 400. Mailpit fait de même, et répond 403 : c'est `MP_ALLOWED_HOSTS`, dans [compose.yaml](../compose.yaml). Pour la boutique et la banque, le réglage est `trusted_hosts`, dans [framework.yaml](../services/orders/config/packages/framework.yaml).
 
 ```bash
 curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:8084/sante/pret

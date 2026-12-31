@@ -312,6 +312,15 @@ final class ProductionSetupTest extends TestCase
         }
     }
 
+    /** Une page venue d'ailleurs ne lit pas les emails d'essai en faisant pointer son nom vers la machine. */
+    public function testMailpitAnswersOnlyToItsOwnNames(): void
+    {
+        foreach (['/compose.yaml', '/compose.prod.yaml'] as $file) {
+            $services = Yaml::parseFile($file, Yaml::PARSE_CUSTOM_TAGS)['services'];
+            self::assertSame('127.0.0.1,localhost,mailpit', $services['mailpit']['environment']['MP_ALLOWED_HOSTS'] ?? null, $file);
+        }
+    }
+
     public function testEachApplicationIsPreparedOnceAndEachLongRunningContainerIsChecked(): void
     {
         $services = self::services();

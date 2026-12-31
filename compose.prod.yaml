@@ -157,6 +157,7 @@ services:
     image: axllent/mailpit@sha256:1f1a10999bb1ff72519f4d2693b1e08d878dd90f3beeb6abb5ecf1889f960721
     environment:
       MP_MAX_MESSAGES: 0
+      MP_ALLOWED_HOSTS: "127.0.0.1,localhost,mailpit"
     restart: unless-stopped
     ports:
       - "127.0.0.1:${MAILPIT_PORT:-8086}:8025"

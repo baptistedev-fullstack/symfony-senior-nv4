@@ -84,6 +84,8 @@ services:
     environment:
       # Sans limite : au-delà de 500 emails, il jetterait les plus anciens, et le bilan les croirait perdus.
       MP_MAX_MESSAGES: 0
+      # Un autre nom reçoit 403 : une page venue d'ailleurs ne lit pas les emails. « mailpit » sert au bilan.
+      MP_ALLOWED_HOSTS: "127.0.0.1,localhost,mailpit"
     ports:
       - "127.0.0.1:${MAILPIT_PORT:-8086}:8025"
 
