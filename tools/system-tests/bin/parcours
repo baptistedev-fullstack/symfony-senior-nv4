@@ -16,6 +16,7 @@ const USAGE = <<<'TXT'
     bin/parcours commander <email> <REF=quantité>…   écrit la référence de la commande
     bin/parcours identifiant <référence>             écrit son identifiant interne
     bin/parcours attendre <référence> <état> [s]     checking, to_pay, confirmed, refused ou cancelled
+    bin/parcours payer <référence> [s]               paie dès que la banque l'attend
     bin/parcours banque <référence> <choix>          pay, decline ou late
     bin/parcours annuler <référence>
     bin/parcours calme [s]                           attend que plus rien ne bouge
