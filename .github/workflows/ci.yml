@@ -185,7 +185,7 @@ jobs:
           JOURNAUX: ${{ runner.temp }}/journaux
         run: timeout --kill-after=90 1080 bash "tests/$SCRIPT.sh"
 
-      # Ceux de verifier-hasard.sh, dont le nom porte la graine à rejouer.
+      # Les journaux de la pile, gardés par tests/commun.sh. Pour verifier-hasard.sh, le dossier porte la graine à rejouer.
       - name: Garder les journaux d'un échec
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -244,13 +244,20 @@ jobs:
           chargees="$(bash tests/identifier-images.sh)"
           [ "$chargees" = "$CONSTRUITES" ] || { echo "::error::images chargées : $chargees ; images essayées : $CONSTRUITES"; exit 1; }
 
+      # Avant tout envoi.
+      - name: Refuser une étiquette qui ne nomme pas une version
+        run: |
+          [ "$GITHUB_REF_TYPE" != tag ] || [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo '::error::étiquette qui ne nomme pas une version'; exit 1; }
+
       - name: Se connecter à GHCR
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: printf '%s' "$GITHUB_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
 
-      - name: Envoyer les images du commit
+      # Depuis main seulement : une version construit ses propres images du même commit, et remplacerait celles-ci.
+      - name: Envoyer les images du commit, depuis main
         run: |
+          [ "$GITHUB_REF_TYPE" != tag ] || exit 0
           for nom in orders stock payment notification bank; do
             docker tag "senior-nv4-$nom-prod" "$PREFIXE$nom:sha-${GITHUB_SHA::7}"
             bash tests/envoyer-image.sh "$PREFIXE$nom:sha-${GITHUB_SHA::7}"
@@ -264,7 +271,6 @@ jobs:
           GIT_TERMINAL_PROMPT: '0'
         run: |
           if [ "$GITHUB_REF_TYPE" = tag ]; then
-            [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo '::error::étiquette qui ne nomme pas une version'; exit 1; }
             etiquette="${GITHUB_REF_NAME#v}"
           else
             head="$(git ls-remote "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" refs/heads/main | cut -f 1)"

@@ -141,6 +141,26 @@ final class BrokerTopologyTest extends TestCase
         self::assertSame($account, $this->take($account, $account, $body, 10)?->getRoutingKey());
     }
 
+    /** Ce que fait tests/verifier-pertes.sh avec deux cents messages : tous rangés avant que le premier revienne, puis tous rendus. */
+    public function testReadyMessagesAreDelayedTogether(): void
+    {
+        $broker = new Broker();
+        for ($i = 0; $i < 200; ++$i) {
+            $broker->publish('stock', 'retry_stock', 'stock', "{\"essai\": $i}");
+        }
+
+        self::assertSame(200, $broker->delayReady('stock'));
+        self::assertSame(['delay_stock_5000_retry' => 200], $broker->waiting());
+
+        $deadline = microtime(true) + 15;
+        while (200 !== $broker->ready('stock', 'stock') && microtime(true) < $deadline) {
+            usleep(200_000);
+        }
+        $queue = new \AMQPQueue($broker->open('stock'));
+        $queue->setName('stock');
+        self::assertSame(200, $queue->purge());
+    }
+
     #[DataProvider('services')]
     public function testAServiceReadsOnlyItsQueue(string $account): void
     {

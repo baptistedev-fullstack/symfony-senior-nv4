@@ -11,19 +11,14 @@ echo "Graine : $graine"
 pile_de_production
 avec_essais
 
-# Avant le ménage, qui efface la pile et ses journaux.
-garder() {
-    local code=$? dossier="${JOURNAUX:-${TMPDIR:-/tmp}/senior-nv4-journaux}/hasard-$graine"
+journaux+="-$graine"
+finir() {
+    local code=$?
     [ -z "${joueur:-}" ] || kill "$joueur" 2>/dev/null || true
-    if [ "$code" -ne 0 ]; then
-        mkdir -p "$dossier"
-        docker compose --profile '*' logs --no-color --timestamps >"$dossier/conteneurs.log" 2>&1 || true
-        cp "$temporaire/coupures" "$temporaire/joueur" "$temporaire/faites" "$dossier/" 2>/dev/null || true
-        echo "Graine $graine : journaux gardés dans $dossier. Pour rejouer : bash tests/verifier-hasard.sh $graine" >&2
-    fi
+    [ "$code" -eq 0 ] || echo "Pour rejouer : bash tests/verifier-hasard.sh $graine" >&2
     menage "$code"
 }
-trap garder EXIT
+trap finir EXIT
 
 etape 'Une pile neuve'
 parcours coupures "$graine" >"$temporaire/coupures"
@@ -65,6 +60,10 @@ parcours calme 300
 bilan_juste 60
 for etat in confirmed refused cancelled; do
     [ "$(sql orders "SELECT COUNT(*) > 0 FROM orders WHERE status = '$etat'")" = t ] || echec "aucune commande « $etat » : le tirage n'a pas tout essayé."
+done
+# Les remboursements pourraient tous venir d'annulations.
+for choix in decline late; do
+    grep -qE "^$choix : [1-9]" "$temporaire/joueur" || echec "aucun client n'a choisi « $choix » à temps : le tirage n'a pas tout essayé."
 done
 rembourses="$(sql payment "SELECT COUNT(*) FROM payment WHERE refund = 'done'")"
 [ "$rembourses" -gt 0 ] || echec 'aucun remboursement.'

@@ -1,11 +1,14 @@
 #!/usr/bin/env bash
-# Quatre façons de perdre un message, et une commande témoin après chacune. Attendu : 0 perdu.
-# Environ six minutes, avec les images de production.
+# Cinq façons de perdre un message, et une commande témoin après chacune. Attendu : 0 perdu.
+# Environ huit minutes, avec les images de production.
 source "$(dirname "${BASH_SOURCE[0]}")/commun.sh" pertes 8884
 
 pile_de_production
 avec_essais
 recus() { sql stock 'SELECT COUNT(*) FROM reservation'; }
+# depuis <conteneur> <instant> <texte> : cette ligne est dans son journal, écrite après cet instant. Lu en entier : « grep -q »
+# s'arrêterait avant la fin, et « pipefail » en ferait un échec.
+depuis() { docker logs --since "$2" "$1" 2>&1 | LC_ALL=C grep -aF -- "$3" >/dev/null; }
 tous_prets() { [ "$(prets stock)" = "$1" ]; }
 temoin() { # commandes déjà passées, témoin compris
     local reference
@@ -89,8 +92,11 @@ attendre 60 'deux cents commandes dans la file de Stock' tous_prets 200
 # Stock ne peut plus ouvrir sa base : le premier message part en relance.
 sql postgres 'ALTER ROLE stock NOLOGIN' >/dev/null
 # Sans Compose, qui rejouerait la migration.
-docker start "$(compose ps -aq stock-worker)" >/dev/null
-une_relance() { [ -n "$(journal stock-worker 'Sending for retry')" ]; }
+conteneur="$(compose ps -aq stock-worker)"
+debut="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+docker start "$conteneur" >/dev/null
+# Depuis ce démarrage : les cas d'avant ont déjà laissé des relances dans ce journal.
+une_relance() { depuis "$conteneur" "$debut" 'Sending for retry'; }
 attendre 30 'une première relance' une_relance
 compose stop stock-worker
 sleep 6
@@ -124,6 +130,33 @@ sleep 35
 compose up -d --wait postgres
 attendre 60 'la réservation' eval '[ "$(sql stock "SELECT COUNT(*) FROM reservation WHERE order_id = '"'$id'"'")" = 1 ]'
 temoin 215
+echo '0 perdu sur 1.'
+
+etape 'RabbitMQ et PostgreSQL absents ensemble, un message en main'
+# Un worker mort sans base attend jusqu'à 51 secondes que Docker le relance : la commande témoin doit pouvoir l'attendre.
+export PAYMENT_DELAY=PT75S
+compose up -d --wait
+retenir stock 'LOCK TABLE stock_item IN ACCESS EXCLUSIVE MODE'
+reference="$(commander)"
+id="$(parcours identifiant "$reference")"
+attendre 20 'un message, retenu' retenu stock
+conteneur="$(compose ps -q stock-worker)"
+redemarrages="$(docker inspect --format '{{.RestartCount}}' "$conteneur")"
+debut="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+# RabbitMQ d'abord : le worker perd ensuite la base, et ne peut ni acquitter le message, ni publier sa relance.
+couper kill rabbitmq
+couper stop postgres
+releve() { [ "$(docker inspect --format '{{.RestartCount}}' "$conteneur")" -gt "$redemarrages" ]; }
+attendre 60 'le worker de Stock mort, puis relancé par Docker' releve
+depuis "$conteneur" "$debut" "$id" || echec "le worker de Stock n'a rien dit du message : il ne l'avait pas en main."
+depuis "$conteneur" "$debut" 'In AmqpSender.php' || echec "la relance n'a pas échoué : RabbitMQ répondait encore."
+# RabbitMQ revient seul et redonne le message : sans base, plus longtemps que les cinq relances ordinaires.
+compose up -d --wait --no-deps rabbitmq
+sleep 60
+# La base seule : les workers, jugés malades pendant la coupure, doivent guérir sans aide.
+compose up -d --wait postgres
+attendre 90 'la réservation' eval '[ "$(sql stock "SELECT COUNT(*) FROM reservation WHERE order_id = '"'$id'"'")" = 1 ]'
+temoin 217
 echo '0 perdu sur 1.'
 
 etape 'Rien n’est perdu'

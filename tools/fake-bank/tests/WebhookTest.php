@@ -53,7 +53,11 @@ final class WebhookTest extends BankWebTestCase
         );
     }
 
-    /** Paiement redémarré peut avoir changé d'adresse : gardée en mémoire, l'ancienne recevrait encore les webhooks. */
+    /**
+     * Paiement redémarré peut avoir changé d'adresse : gardée en mémoire, l'ancienne recevrait encore les webhooks.
+     *
+     * Ce test ne relit que le réglage. tests/verifier-pannes.sh essaie un vrai redémarrage de Paiement.
+     */
     public function testTheAddressOfPaymentIsNeverRemembered(): void
     {
         $options = Yaml::parseFile(\dirname(__DIR__).'/config/packages/framework.yaml', Yaml::PARSE_CONSTANT)['framework']['http_client']['default_options'];

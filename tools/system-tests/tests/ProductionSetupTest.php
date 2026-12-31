@@ -33,6 +33,8 @@ final class ProductionSetupTest extends TestCase
      *
      * Et il ne dit « prêt » que deux secondes après l'ouverture des ports : aussitôt, une file toute neuve perdait encore un
      * message confirmé, si RabbitMQ était tué.
+     *
+     * Ce test ne relit que le réglage. Les scripts de tests/ démarrent un vrai RabbitMQ sur un volume neuf.
      */
     #[TestWith(['/compose.yaml'])]
     #[TestWith(['/compose.prod.yaml'])]

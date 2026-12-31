@@ -1,6 +1,7 @@
 # Lu par les scripts de ce dossier : une pile neuve, à part de celle du développement, supprimée à la fin.
 # Usage : source tests/commun.sh <nom> <premier port>
-# Avec GARDER=1, un échec laisse la pile en marche, pour la regarder.
+# Un échec garde les journaux des conteneurs dans $JOURNAUX, ou dans senior-nv4-journaux du dossier temporaire.
+# Avec GARDER=1, il laisse aussi la pile en marche, pour la regarder.
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
@@ -18,6 +19,7 @@ export PAYMENT_DELAY=PT10S OTEL_SDK_DISABLED=true
 # Tout ce que le script écrit à part. Il y a là des emails d'essai : effacé à la fin, échec ou non.
 temporaire="$(mktemp -d)"
 quiet="$temporaire/docker"
+journaux="${JOURNAUX:-${TMPDIR:-/tmp}/senior-nv4-journaux}/$1"
 
 # Le texte de Docker n'est montré que si la commande échoue. Son code est gardé : celui du bilan dit « faux » (1) ou
 # « aucun bilan possible » (2).
@@ -98,9 +100,19 @@ sans_fuite() {
     esac
 }
 
+# Ce qu'il faut pour comprendre un échec, avant que la pile disparaisse. Ni les secrets, ni les listes d'emails.
+garder_les_journaux() {
+    mkdir -p "$journaux" || return 1
+    docker compose --profile '*' logs --no-color --timestamps >"$journaux/conteneurs.log" 2>&1 || return 1
+    cp "$temporaire"/{banque,coupures,faites,joueur,k6} "$journaux/" 2>/dev/null || true
+    echo "Journaux gardés dans $journaux" >&2
+}
+
 # menage [code] : le code de sortie du script, donné par un script qui a son propre « trap ».
 menage() {
     local code="${1:-$?}"
+    # « || » : un disque plein ne doit pas empêcher le ménage.
+    [ "$code" -eq 0 ] || garder_les_journaux || echo "Journaux non gardés dans $journaux." >&2
     # Le proxy d'essai de verifier-images.sh n'est pas de Compose : gardé, il gênerait le lancement suivant.
     docker rm -f "$COMPOSE_PROJECT_NAME-proxy" >/dev/null 2>&1 || true
     if [ "$code" -ne 0 ] && [ -n "${GARDER:-}" ]; then

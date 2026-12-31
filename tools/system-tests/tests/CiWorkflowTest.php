@@ -95,6 +95,20 @@ final class CiWorkflowTest extends TestCase
         }
     }
 
+    /** « sha-… » vient de main seulement : une version construit d'autres images du même commit, et la remplacerait. */
+    public function testWhatPublishSends(): void
+    {
+        $sha = 'sha-'.str_repeat('c', 7);
+        $head = str_repeat('c', 40);
+
+        self::assertSame([$sha, 'latest'], $this->tagsSentBy('branch', 'main', $head));
+        self::assertSame([$sha], $this->tagsSentBy('branch', 'main', str_repeat('d', 40)), 'Main a avancé.');
+        self::assertSame(['1.2.3'], $this->tagsSentBy('tag', 'v1.2.3', $head));
+        foreach (['v1.2.3-rc.1', 'v1.2', 'v1.2.3.4', 'vraiment'] as $other) {
+            self::assertNull($this->tagsSentBy('tag', $other, $head), $other);
+        }
+    }
+
     public function testOnlyPublishCanWritePackages(): void
     {
         // Un autre fichier aurait ses propres droits.
@@ -338,6 +352,7 @@ final class CiWorkflowTest extends TestCase
             }
             bash() { noter "$@"; }
             docker() { noter "$@"; }
+            git() { printf '%s\trefs/heads/main\n' "$HEAD"; }
             # Le vrai « timeout » lancerait le vrai bash.
             timeout() {
                 local limite=()
@@ -369,6 +384,46 @@ final class CiWorkflowTest extends TestCase
             array_map(unlink(...), glob($folder.'/*') ?: []);
             rmdir($folder);
         }
+    }
+
+    /**
+     * Joue toutes les étapes de « publish » avec de faux outils.
+     *
+     * @return ?list<string> les étiquettes envoyées, chacune pour les cinq images ; null si le job échoue sans rien envoyer
+     */
+    private function tagsSentBy(string $type, string $ref, string $head): ?array
+    {
+        $sent = [];
+        foreach ($this->jobs()['publish']['steps'] as $step) {
+            if (!isset($step['run'])) {
+                continue;
+            }
+            [$code, $output, $calls] = $this->runStep($step['run'], [
+                'GITHUB_REF_TYPE' => $type, 'GITHUB_REF_NAME' => $ref, 'GITHUB_ACTOR' => 'essai', 'GITHUB_TOKEN' => 'essai',
+                'PREFIXE' => $this->jobs()['publish']['env']['PREFIXE'], 'HEAD' => $head,
+            ]);
+            foreach ($calls as $call) {
+                if (str_starts_with($call, 'tests/envoyer-image.sh ')) {
+                    $sent[] = substr($call, \strlen('tests/envoyer-image.sh '));
+                }
+            }
+            if (0 !== $code) {
+                self::assertSame([], $sent, "Des images sont parties avant l’échec : $output");
+
+                return null;
+            }
+        }
+
+        $tags = array_values(array_unique(array_map(static fn (string $image): string => explode(':', $image)[1], $sent)));
+        $expected = [];
+        foreach ($tags as $tag) {
+            foreach (['orders', 'stock', 'payment', 'notification', 'bank'] as $name) {
+                $expected[] = "ghcr.io/baptistedev-fullstack/symfony-senior-nv4-$name:$tag";
+            }
+        }
+        self::assertSame($expected, $sent);
+
+        return $tags;
     }
 
     /** Lance l'étape avec un faux Docker, dont les images chargées ont les identifiants $loaded. */

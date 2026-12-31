@@ -48,7 +48,13 @@ fi
 # Son journal est montré en entier à la fin. Un échec d'ici l'arrête, et il range alors sa pile.
 bash "$ici/verifier-pannes.sh" banque >"$temporaire/banque" 2>&1 &
 a_part=$!
-trap 'code=$?; ! kill "$a_part" 2>/dev/null || wait "$a_part" || true; menage "$code"' EXIT
+arreter_la_banque() {
+    kill "$a_part" 2>/dev/null || return 0
+    # Son bash n'écoute qu'une fois sa commande en cours finie, jusqu'à trois minutes : sans ses conteneurs, elle finit.
+    docker ps -q --filter "label=com.docker.compose.project=$COMPOSE_PROJECT_NAME-banque" | xargs docker kill >/dev/null 2>&1 || true
+    wait "$a_part" || true
+}
+trap 'code=$?; arreter_la_banque; menage "$code"' EXIT
 
 etape 'Une pile neuve'
 compose up -d --wait
@@ -86,9 +92,12 @@ tardive="$(commander)"
 id="$(parcours identifiant "$tardive")"
 parcours attendre "$tardive" to_pay
 parcours banque "$tardive" late
+non_recus() { journal bank-worker 'non reçu' | wc -l; }
+# Un webhook trop lent d'un cas d'avant ne compte pas.
+deja="$(non_recus)"
 couper stop payment payment-worker payment-jobs
 pendant="$(commander)"
-repete() { [ "$(journal bank-worker 'non reçu' | wc -l)" -ge 2 ]; }
+repete() { [ "$(non_recus)" -ge "$((deja + 2))" ]; }
 attendre 60 'un webhook répété' repete
 parcours attendre "$pendant" checking 1
 payer_des_que_possible "$pendant"
