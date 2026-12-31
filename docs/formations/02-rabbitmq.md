@@ -66,7 +66,7 @@ Il y a une file par attente et par service, comme `delay_stock_2000_retry`. Troi
 - **Des files fixes.** Messenger sait créer une file pour chaque attente, au moment du besoin. Mais une file toute neuve oublie un message, pourtant confirmé, si RabbitMQ est tué dans ses premières secondes. Les vingt-quatre files naissent donc avec RabbitMQ.
 - **Pas de hasard dans l'attente** : `jitter: 0`. D'habitude, Messenger fait varier l'attente de 10 % pour étaler les relances. Une attente de 1 940 ms demanderait sa propre file, qui n'existe pas. Des échecs simultanés reviennent donc ensemble.
 
-Une attente nouvelle se change dans `messenger.yaml` et dans les définitions, droits compris. Celle de cinq secondes, quand la base est coupée, est écrite dans [DatabaseUnreachable](../../services/stock/src/Infrastructure/Messaging/DatabaseUnreachable.php). [DelayQueuesTest](../../services/stock/tests/Messaging/DelayQueuesTest.php) compare le tout. Les essais d'ensemble ont aussi leur liste, dans [Broker](../../tools/system-tests/src/Broker.php).
+Une attente nouvelle se change dans `messenger.yaml` et dans les définitions, droits compris. Celle de cinq secondes, quand la base est coupée, est écrite dans [DatabaseUnreachable](../../services/stock/src/Infrastructure/Messaging/DatabaseUnreachable.php). [DelayQueuesTest](../../services/stock/tests/Messaging/DelayQueuesTest.php) compare les attentes, les files et leurs liaisons, mais pas les droits. Les essais d'ensemble ont aussi leurs deux listes, dans [Broker](../../tools/system-tests/src/Broker.php) et [BrokerTopologyTest](../../tools/system-tests/tests/BrokerTopologyTest.php).
 
 ## Peut-on publier au nom d'un autre ?
 

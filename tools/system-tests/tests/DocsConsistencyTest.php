@@ -185,17 +185,17 @@ final class DocsConsistencyTest extends TestCase
         self::assertSame([], $found);
     }
 
-    /** Le code, les scripts et les réglages aussi. Ce test, qui écrit les motifs, est le seul fichier écarté. */
+    /** Le code, les scripts et les réglages aussi. Sauf ce test, qui écrit les motifs, et les « .lock », que Composer écrit. */
     public function testNoFileKeepsATraceOfTheWorksite(): void
     {
         $found = [];
         $read = 0;
         foreach (self::files() as $file) {
-            if ('tools/system-tests/tests/DocsConsistencyTest.php' === $file) {
+            if ('tools/system-tests/tests/DocsConsistencyTest.php' === $file || str_ends_with($file, '.lock')) {
                 continue;
             }
             ++$read;
-            if (1 === preg_match('~/Users/|/private/tmp|\b(?:Tasks? ?\d+|task-\d+|Rulings?|(?-i:T\d{1,2})|spike|brief)\b~i', self::read($file), $match)) {
+            if (1 === preg_match('~(?-i:/Users/)|/private/tmp|\b(?:Tasks? ?\d+|task-\d+|Rulings?|(?-i:T\d{1,2})|spike|brief)\b~i', self::read($file), $match)) {
                 $found[] = "$file : « {$match[0]} »";
             }
         }

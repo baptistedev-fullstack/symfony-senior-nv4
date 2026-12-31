@@ -73,7 +73,7 @@ Le relais est un worker ordinaire : `messenger:consume outbox`. C'est le service
 
 **L'ordre n'est pas garanti.** Une relance laisse passer les messages suivants.
 
-**L'email y attend.** `order.contact.v1` porte l'adresse du client. D'habitude, elle passe une seconde dans l'outbox. Si RabbitMQ est arrêté, elle y reste jusqu'à son retour. La commande enregistrée, elle, ne contient pas l'adresse.
+**L'email y attend.** `order.contact.v1` porte l'adresse du client. D'habitude, elle ne passe qu'un instant dans l'outbox. Si RabbitMQ est arrêté, elle y reste jusqu'à son retour. La commande enregistrée, elle, ne contient pas l'adresse.
 
 Commande, Stock et Paiement ont une outbox. Notification n'en a pas : elle ne publie rien.
 
