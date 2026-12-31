@@ -43,14 +43,18 @@ Le temps d'une commande, dans Senior-Nv4. La première ligne commande une tasse,
 
 ```bash
 url=$(curl -s -o /dev/null -w '%{redirect_url}' -H 'Origin: http://127.0.0.1:8084' -d _token=csrf-token -d form_id=$(uuidgen | tr A-Z a-z) -d 'quantities[TASSE]=1' -d email=client@exemple.fr http://127.0.0.1:8084/commander)
-time until curl -s "$url" | grep -q 'à payer avant'; do sleep 0.02; done
+time ( until curl -s "$url" | grep -q 'à payer avant'; do sleep 0.02; done )
 ```
 
 ### Où passe le temps
 
-Les services ne calculent presque rien. **Ils attendent.** Un worker Messenger qui ne trouve rien dans RabbitMQ patiente une seconde avant de regarder à nouveau. Une commande traverse plusieurs files, donc plusieurs attentes.
+Les services ne calculent presque rien. **Ils attendent.** Un worker Messenger qui ne trouve rien patiente une seconde avant de regarder à nouveau. Une commande passe par plusieurs workers, donc par plusieurs attentes.
 
-Avec l'option `--sleep=0.05` sur chaque worker, la même mesure donne 117 ms au lieu d'une à trois secondes. Le prix est de demander vingt fois par seconde s'il y a du travail. Senior-Nv3 n'a pas ce délai : sa file est dans PostgreSQL, qui réveille le worker.
+- **Les files de RabbitMQ** : le worker attend toute sa seconde. Rien ne le réveille.
+- **Les files de PostgreSQL** : la base réveille le worker dès qu'un message arrive. Les relais de Commande et de Stock n'attendent donc presque pas.
+- **Celles de Paiement font exception.** L'outbox et les travaux internes sont dans la même table. Un message pour l'une de ces files interrompt aussi l'attente du worker de l'autre. Il voit que ce n'est pas pour lui, et finit sa seconde sans plus écouter.
+
+Avec l'option `--sleep=0.05` sur les quatre workers qui lisent RabbitMQ, `payment-relay` et `payment-jobs`, la même mesure donne 126 ms au lieu d'une à trois secondes. Sur les quatre premiers seulement, il reste une seconde. Le prix est de demander vingt fois par seconde s'il y a du travail. Senior-Nv3 n'a pas ce délai : ses messages sont dans PostgreSQL, sans file voisine qui dérange.
 
 Le projet garde la seconde. Le client doit de toute façon aller payer.
 

@@ -68,7 +68,7 @@ Les scripts, dans l'ordre du fichier. La durée est mesurée sur un Mac.
 
 | Script | Ce qu'il prouve |
 |---|---|
-| [verifier-ensemble.sh](../tests/verifier-ensemble.sh) | Les parcours d'une commande, les droits de RabbitMQ, les bases séparées, les traces. Aucun email ni aucune référence dans les journaux. Dix minutes |
+| [verifier-ensemble.sh](../tests/verifier-ensemble.sh) | Les parcours d'une commande, les droits de RabbitMQ, les bases séparées, les traces. Aucun email ni aucune référence dans les journaux. Huit à dix minutes |
 | [verifier-images.sh](../tests/verifier-images.sh) | Le contenu des images, les refus de démarrer, les pages, un arrêt en plein travail. Trois minutes |
 | [verifier-coupures.sh](../tests/verifier-coupures.sh) | Une base arrêtée, des workers tués, un identifiant de message emprunté. Quatre minutes |
 | [verifier-pannes.sh](../tests/verifier-pannes.sh) | Chaque service arrêté à son tour, puis relancé. Quatre minutes |

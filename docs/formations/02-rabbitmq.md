@@ -63,10 +63,10 @@ flowchart LR
 Il y a une file par attente et par service, comme `delay_stock_2000_retry`. Trois réglages ont été choisis après avoir perdu des messages ([les mesures](09-les-pannes.md#les-pertes-vues-puis-corrigées)) :
 
 - **`quorum`, `at-least-once` et `reject-publish`**. Avec les réglages courants, RabbitMQ tué pendant l'attente perd les messages. `at-least-once` lui fait garder le message jusqu'à ce que la file du service l'ait bien reçu.
-- **Des files fixes.** Messenger sait créer une file pour chaque attente, au moment du besoin. Mais une file toute neuve oublie un message, pourtant confirmé, si RabbitMQ est tué dans sa première seconde. Les vingt-quatre files naissent donc avec RabbitMQ.
+- **Des files fixes.** Messenger sait créer une file pour chaque attente, au moment du besoin. Mais une file toute neuve oublie un message, pourtant confirmé, si RabbitMQ est tué dans ses premières secondes. Les vingt-quatre files naissent donc avec RabbitMQ.
 - **Pas de hasard dans l'attente** : `jitter: 0`. D'habitude, Messenger fait varier l'attente de 10 % pour étaler les relances. Une attente de 1 940 ms demanderait sa propre file, qui n'existe pas. Des échecs simultanés reviennent donc ensemble.
 
-Une attente nouvelle se change à deux endroits : dans `messenger.yaml` et dans les définitions, droits compris. [DelayQueuesTest](../../services/stock/tests/Messaging/DelayQueuesTest.php) les compare.
+Une attente nouvelle se change dans `messenger.yaml` et dans les définitions, droits compris. Celle de cinq secondes, quand la base est coupée, est écrite dans [DatabaseUnreachable](../../services/stock/src/Infrastructure/Messaging/DatabaseUnreachable.php). [DelayQueuesTest](../../services/stock/tests/Messaging/DelayQueuesTest.php) compare le tout. Les essais d'ensemble ont aussi leur liste, dans [Broker](../../tools/system-tests/src/Broker.php).
 
 ## Peut-on publier au nom d'un autre ?
 

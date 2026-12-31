@@ -93,11 +93,13 @@ Passez une commande sur <http://127.0.0.1:8084>. Elle est acceptée, et reste en
 docker compose exec postgres psql -U postgres orders -c "SELECT queue_name, headers::json->>'type' AS type, created_at FROM messenger_messages"
 ```
 
-Relancez RabbitMQ. Rechargez la page de la commande après quelques secondes : elle a avancé, et la table est vide.
+Relancez RabbitMQ :
 
 ```bash
 docker compose start rabbitmq
 ```
+
+Rechargez la page de la commande après une demi-minute environ : elle a avancé, et la table est vide.
 
 La colonne `headers` contient du JSON, avec le nom public de l'événement et non celui d'une classe. On peut renommer une classe sans perdre les messages en attente. [FailureTest](../../services/orders/tests/Messaging/FailureTest.php) et [PlacingTest](../../services/orders/tests/Messaging/PlacingTest.php) essaient les cas de panne.
 

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Cinquante personnes commandent au même moment une boîte, dont il n'existe que dix : dix commandes confirmées, quarante
-# refusées, aucune erreur 5xx, aucun interblocage. Deux workers par service. Environ deux minutes, images de production.
+# refusées, aucune erreur 5xx, aucun interblocage. Deux workers par service. Environ une minute, images de production.
 source "$(dirname "${BASH_SOURCE[0]}")/commun.sh" charge 9084
 
 # grafana/k6:2.4.0

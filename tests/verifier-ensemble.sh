@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Tous les essais d'ensemble sur une pile neuve : RabbitMQ seul, puis les quatre services, puis les traces, allumées et
-# sans Tempo. Cherche enfin un email ou une référence dans tous les journaux. Environ huit minutes.
+# sans Tempo. Cherche enfin un email ou une référence dans tous les journaux. Huit à dix minutes.
 source "$(dirname "${BASH_SOURCE[0]}")/commun.sh" ensemble 8284
 
 # Un conteneur neuf charge tout son code au premier appel. Sur une machine chargée, le premier webhook dépasse alors les

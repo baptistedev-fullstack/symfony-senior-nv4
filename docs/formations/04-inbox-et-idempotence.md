@@ -50,7 +50,7 @@ Une commande a une seule réservation : l'identifiant de la commande est la clé
 | Commande | [Order](../../services/orders/src/Domain/Order.php) ignore une réponse déjà connue, et refuse une réponse contraire |
 | Stock | Une réservation par commande, rendue une seule fois |
 | Paiement | Une ligne par commande. Un remboursement passe de « dû » à « fait » une seule fois |
-| Notification | Une ligne par client. Chaque fait note s'il a été envoyé |
+| Notification | Une ligne par commande. Chaque fait note s'il a été envoyé |
 
 Aucun des deux filets ne suffit seul. Sans l'inbox, chaque nouveau traitement doit être idempotent, et un oubli se paie cher. Sans le métier, deux messages différents pour la même commande comptent deux fois.
 
@@ -78,7 +78,7 @@ Noter d'abord et envoyer ensuite ferait l'inverse : un email parfois jamais envo
 
 Les copies ont le même `Message-ID`, construit avec la commande et le fait annoncé. Certains logiciels de messagerie s'en servent pour n'en montrer qu'une. Le code est dans [SendDueEmails](../../services/notification/src/Infrastructure/Messaging/SendDueEmails.php) et [OrderMailer](../../services/notification/src/Infrastructure/Mail/OrderMailer.php). [FailureTest](../../services/notification/tests/Messaging/FailureTest.php) provoque la panne.
 
-L'envoi se fait dans le worker, et non par une file d'emails : le verrou de la ligne empêche deux workers d'envoyer le même. Un serveur lent retient donc le worker, cinq secondes au plus par essai.
+L'envoi se fait dans le worker, et non par une file d'emails : le verrou de la ligne empêche deux workers d'envoyer le même. Un serveur lent retient donc le worker, cinq secondes au plus pour chaque réponse attendue.
 
 ## Une limite : l'identifiant emprunté
 

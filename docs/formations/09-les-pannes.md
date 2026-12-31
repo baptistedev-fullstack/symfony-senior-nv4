@@ -161,7 +161,7 @@ Pour un verdict définitif :
 ./service system-tests bin/bilan --final
 ```
 
-Il attend d'abord le calme, puis exige que rien ne reste en cours. Le calme se juge sur six secondes. Un message en attente d'une relance plus longue pourrait lui échapper : c'est rare, mais relancez-le en cas de doute.
+Il attend d'abord le calme, puis exige que rien ne reste en cours. Le calme se juge sur six secondes. Un worker figé plus longtemps avec un message en main pourrait lui échapper, car RabbitMQ compte ces messages avec retard. C'est rare : en cas de doute, relancez le bilan.
 
 Le code de retour est 0 si tout est juste, 1 si quelque chose est faux, et 2 s'il n'y a pas de bilan.
 
@@ -185,7 +185,7 @@ docker compose exec notification-worker php bin/console messenger:failed:show
 3. **Rejouer** : `messenger:failed:retry`, l'identifiant, puis `--force`.
 4. **Ou retirer**, si le message n'a plus de sens : `messenger:failed:remove` et l'identifiant.
 
-Un message rejoué sans succès retourne dans `failed`. Une seule exception : un événement au nom d'un autre service est supprimé à son premier rejeu ([fiche 2](02-rabbitmq.md#peut-on-publier-au-nom-dun-autre-)).
+Un message rejoué sans succès retourne dans `failed`. Pendant une minute environ, la liste ne le montre pas : ne le croyez pas réglé. Une seule exception : un événement au nom d'un autre service est supprimé à son premier rejeu ([fiche 2](02-rabbitmq.md#peut-on-publier-au-nom-dun-autre-)).
 
 Ce qu'on peut y trouver, et quoi en penser :
 

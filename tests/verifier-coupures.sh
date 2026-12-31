@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Coupe ce qu'un essai lancé dans un conteneur ne peut pas couper, puis demande au bilan si tout est resté juste.
-# Une base arrêtée, quatre workers tués en plein travail, un identifiant de message réutilisé. Environ cinq minutes, avec les images de production.
+# Une base arrêtée, quatre workers tués en plein travail, un identifiant de message réutilisé. Environ quatre minutes, avec les images de production.
 source "$(dirname "${BASH_SOURCE[0]}")/commun.sh" coupures 8184
 
 pile_de_production

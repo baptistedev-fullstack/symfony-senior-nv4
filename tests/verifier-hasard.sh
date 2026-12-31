@@ -2,7 +2,7 @@
 # Usage : bash tests/verifier-hasard.sh [graine]
 # Soixante commandes payées, refusées, tardives ou annulées, pendant que chaque conteneur est tué au moins une fois, à des
 # moments tirés au hasard ; PostgreSQL est arrêté une fois, proprement. La même graine redonne les mêmes choix (App\Hazard).
-# Un échec garde les journaux et les coupures dans un dossier, nommé avec la graine. Environ quatre minutes.
+# Un échec garde les journaux et les coupures dans un dossier, nommé avec la graine. Environ deux minutes.
 graine="${1:-$((RANDOM * 32768 + RANDOM))}"
 [[ "$graine" =~ ^[0-9]{1,9}$ ]] || { echo 'Usage : bash tests/verifier-hasard.sh [graine], un nombre de neuf chiffres au plus.' >&2; exit 64; }
 source "$(dirname "${BASH_SOURCE[0]}")/commun.sh" hasard 8984

@@ -90,6 +90,8 @@ docker compose up -d --wait
 
 Passez une commande. À la banque, choisissez « **Payer après le délai** ». La banque accepte, mais encaisse après la date limite. Vous revenez à la boutique. Attendez une minute et demie, puis rechargez la page : elle est refusée, « délai dépassé », et l'argent est remboursé.
 
+Pour retrouver les quinze minutes, retirez la ligne `PAYMENT_DELAY=PT1M` de `.env.local`, puis relancez `docker compose up -d --wait`.
+
 **10. Arrêter un service.** Arrêtez celui qui réserve le stock, et passez une commande :
 
 ```bash
