@@ -30,6 +30,12 @@ final class CopiedCodeTest extends TestCase
         foreach (['src/Infrastructure/Persistence/CloseConnectionAfterResponse.php', 'tests/Web/ConnectionReleaseTest.php'] as $file) {
             yield $file => [$file, ['orders', 'payment']];
         }
+        yield 'Kernel' => ['src/Kernel.php', $all];
+        foreach (['src/Application/Transaction.php', 'src/Infrastructure/Persistence/DoctrineTransaction.php', 'src/Infrastructure/Messaging/Published/Event.php'] as $file) {
+            yield $file => [$file, self::PUBLISHERS];
+        }
+        yield 'OrderCancelled' => ['src/Infrastructure/Messaging/Incoming/OrderCancelled.php', ['stock', 'payment']];
+        yield 'Refusal' => ['src/Domain/Refusal/Refusal.php', ['orders', 'stock']];
         yield 'RoutingKeyMiddleware' => ['src/Infrastructure/Messaging/RoutingKeyMiddleware.php', self::PUBLISHERS];
         yield 'TracesTest' => ['tests/Tracing/TracesTest.php', $all];
         yield 'CorrelationIdTest' => ['tests/Logging/CorrelationIdTest.php', $all];

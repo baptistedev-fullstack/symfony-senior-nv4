@@ -29,6 +29,9 @@ compose() {
     [ "$code" -eq 0 ] || cat "$quiet" >&2
     return "$code"
 }
+# Ce que « ./service » donne aussi : la racine du dépôt, pour DocsConsistencyTest.
+REPOSITORY_ROOT="$(git ls-files --cached --others --exclude-standard 2>/dev/null | cut -d/ -f1 | sort -u || true)"
+export REPOSITORY_ROOT
 essais() { compose run --rm --no-deps -T system-tests "$@"; }
 parcours() { essais bin/parcours "$@"; }
 bilan() { essais bin/bilan "$@"; }

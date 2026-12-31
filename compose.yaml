@@ -386,48 +386,51 @@ services:
     environment:
       <<: [*amqp-passwords, *db-passwords]
       BANK_API_TOKEN: "${BANK_API_TOKEN:-bank-api-token-dev}"
+      # Sans valeur ici : donnée par ./service et par les scripts de tests/.
+      REPOSITORY_ROOT:
       # Les adresses que le navigateur voit : la boutique et la banque refusent un formulaire venu d'ailleurs.
       SHOP_PUBLIC_URL: "${SHOP_PUBLIC_URL:-http://127.0.0.1:${ORDERS_PORT:-8084}}"
       BANK_PUBLIC_URL: "${BANK_PUBLIC_URL:-http://127.0.0.1:${BANK_PORT:-8085}}"
     volumes:
       - ./tools/system-tests:/app
-      - ./contracts:/contracts:ro
+      # « create_host_path: false » : un fichier absent est une erreur, et non un dossier vide créé à sa place.
+      - { type: bind, source: ./contracts, target: /contracts, read_only: true, bind: { create_host_path: false } }
       # Comparés entre eux : la carte des événements, les classes des services et leur code recopié. Et leurs journaux.
-      - ./docs:/docs:ro
-      - ./services:/services:ro
+      - { type: bind, source: ./docs, target: /docs, read_only: true, bind: { create_host_path: false } }
+      - { type: bind, source: ./services, target: /services, read_only: true, bind: { create_host_path: false } }
       # Ce que ProductionSetupTest contrôle, sans construire d'image.
-      - ./compose.yaml:/compose.yaml:ro
-      - ./compose.prod.yaml:/compose.prod.yaml:ro
-      - ./Dockerfile:/Dockerfile:ro
-      - ./docker:/docker:ro
-      - ./infra:/infra:ro
-      - ./tools/fake-bank:/fake-bank:ro
-      - ./.gitignore:/depot.gitignore:ro
+      - { type: bind, source: ./compose.yaml, target: /compose.yaml, read_only: true, bind: { create_host_path: false } }
+      - { type: bind, source: ./compose.prod.yaml, target: /compose.prod.yaml, read_only: true, bind: { create_host_path: false } }
+      - { type: bind, source: ./Dockerfile, target: /Dockerfile, read_only: true, bind: { create_host_path: false } }
+      - { type: bind, source: ./docker, target: /docker, read_only: true, bind: { create_host_path: false } }
+      - { type: bind, source: ./infra, target: /infra, read_only: true, bind: { create_host_path: false } }
+      - { type: bind, source: ./tools/fake-bank, target: /fake-bank, read_only: true, bind: { create_host_path: false } }
+      - { type: bind, source: ./.gitignore, target: /depot.gitignore, read_only: true, bind: { create_host_path: false } }
       # Et ce que CiWorkflowTest contrôle.
-      - ./.github:/.github:ro
-      - ./tests:/tests:ro
-      - ./.trivyignore.yaml:/.trivyignore.yaml:ro
+      - { type: bind, source: ./.github, target: /.github, read_only: true, bind: { create_host_path: false } }
+      - { type: bind, source: ./tests, target: /tests, read_only: true, bind: { create_host_path: false } }
+      - { type: bind, source: ./.trivyignore.yaml, target: /.trivyignore.yaml, read_only: true, bind: { create_host_path: false } }
       # Et ce que DocsConsistencyTest compare à la documentation, à la même place que dans le dépôt. Nommé un à un : les
       # secrets de « .env.local » n'ont rien à faire ici.
-      - ./.dockerignore:/depot/.dockerignore:ro
-      - ./.editorconfig:/depot/.editorconfig:ro
-      - ./.github:/depot/.github:ro
-      - ./.gitignore:/depot/.gitignore:ro
-      - ./.trivyignore.yaml:/depot/.trivyignore.yaml:ro
-      - ./AGENTS.md:/depot/AGENTS.md:ro
-      - ./Dockerfile:/depot/Dockerfile:ro
-      - ./LICENSE:/depot/LICENSE:ro
-      - ./README.md:/depot/README.md:ro
-      - ./compose.prod.yaml:/depot/compose.prod.yaml:ro
-      - ./compose.yaml:/depot/compose.yaml:ro
-      - ./contracts:/depot/contracts:ro
-      - ./docker:/depot/docker:ro
-      - ./docs:/depot/docs:ro
-      - ./infra:/depot/infra:ro
-      - ./service:/depot/service:ro
-      - ./services:/depot/services:ro
-      - ./tests:/depot/tests:ro
-      - ./tools:/depot/tools:ro
+      - { type: bind, source: ./.dockerignore, target: /depot/.dockerignore, read_only: true, bind: { create_host_path: false } }
+      - { type: bind, source: ./.editorconfig, target: /depot/.editorconfig, read_only: true, bind: { create_host_path: false } }
+      - { type: bind, source: ./.github, target: /depot/.github, read_only: true, bind: { create_host_path: false } }
+      - { type: bind, source: ./.gitignore, target: /depot/.gitignore, read_only: true, bind: { create_host_path: false } }
+      - { type: bind, source: ./.trivyignore.yaml, target: /depot/.trivyignore.yaml, read_only: true, bind: { create_host_path: false } }
+      - { type: bind, source: ./AGENTS.md, target: /depot/AGENTS.md, read_only: true, bind: { create_host_path: false } }
+      - { type: bind, source: ./Dockerfile, target: /depot/Dockerfile, read_only: true, bind: { create_host_path: false } }
+      - { type: bind, source: ./LICENSE, target: /depot/LICENSE, read_only: true, bind: { create_host_path: false } }
+      - { type: bind, source: ./README.md, target: /depot/README.md, read_only: true, bind: { create_host_path: false } }
+      - { type: bind, source: ./compose.prod.yaml, target: /depot/compose.prod.yaml, read_only: true, bind: { create_host_path: false } }
+      - { type: bind, source: ./compose.yaml, target: /depot/compose.yaml, read_only: true, bind: { create_host_path: false } }
+      - { type: bind, source: ./contracts, target: /depot/contracts, read_only: true, bind: { create_host_path: false } }
+      - { type: bind, source: ./docker, target: /depot/docker, read_only: true, bind: { create_host_path: false } }
+      - { type: bind, source: ./docs, target: /depot/docs, read_only: true, bind: { create_host_path: false } }
+      - { type: bind, source: ./infra, target: /depot/infra, read_only: true, bind: { create_host_path: false } }
+      - { type: bind, source: ./service, target: /depot/service, read_only: true, bind: { create_host_path: false } }
+      - { type: bind, source: ./services, target: /depot/services, read_only: true, bind: { create_host_path: false } }
+      - { type: bind, source: ./tests, target: /depot/tests, read_only: true, bind: { create_host_path: false } }
+      - { type: bind, source: ./tools, target: /depot/tools, read_only: true, bind: { create_host_path: false } }
 
   # Garde les traces. Aucun service ne l'attend : arrêté, il ne fait perdre que des traces.
   tempo:

@@ -100,7 +100,7 @@ final class DocsConsistencyTest extends TestCase
             }
         }
 
-        self::assertGreaterThan(0, $checked);
+        self::assertGreaterThan(30, $checked);
         self::assertSame([], $missing);
     }
 
@@ -149,6 +149,10 @@ final class DocsConsistencyTest extends TestCase
         $linked = array_map(static fn (string $link): string => self::fromRoot(self::ROOT.'/docs/'.strtok($link, '#')), self::links(self::ROOT.'/docs/arborescence.md'));
         $files = array_filter(self::files(), static fn (string $path): bool => 1 !== preg_match('~^docs/(?:formations/|arborescence\.md$)~', $path));
 
+        // La racine est montée fichier par fichier : un nouveau venu n'est vu que par la liste de Git, donnée par « ./service ».
+        $root = array_filter(explode("\n", (string) getenv('REPOSITORY_ROOT')));
+        self::assertNotEmpty($root, 'Lancez ce test par ./service ou par un script de tests/, dans un dépôt Git.');
+        self::assertSame([], array_values(array_filter($root, static fn (string $name): bool => !file_exists(self::ROOT.'/'.$name))), 'À monter sous /depot dans compose.yaml.');
         self::assertContains('.github/workflows/ci.yml', $files);
         self::assertSame([], array_values(array_diff($files, $linked)), 'Fichiers absents de docs/arborescence.md.');
     }
@@ -159,9 +163,7 @@ final class DocsConsistencyTest extends TestCase
     public function testDocsHideWhatOnlyMattersToTheAuthor(): void
     {
         $patterns = [
-            '~/Users/|/private/tmp~' => 'un chemin de la machine',
             '/bapti(?!stedev-)/i' => 'le nom de la personne',
-            '/\b(?:Tasks? ?\d+|Rulings?|task-\d+)\b/i' => 'un mot du chantier',
             '/\.(?:php|js|twig|yaml|yml|sh|md):\d+|#L\d+|\blignes? \d+\b/iu' => 'un numéro de ligne',
             '/\b\d+ (?:tests?|assertions?)\b/iu' => 'un nombre de tests, vite périmé',
             '/\x{2014}/u' => 'un tiret long',
@@ -180,6 +182,25 @@ final class DocsConsistencyTest extends TestCase
             }
         }
 
+        self::assertSame([], $found);
+    }
+
+    /** Le code, les scripts et les réglages aussi. Ce test, qui écrit les motifs, est le seul fichier écarté. */
+    public function testNoFileKeepsATraceOfTheWorksite(): void
+    {
+        $found = [];
+        $read = 0;
+        foreach (self::files() as $file) {
+            if ('tools/system-tests/tests/DocsConsistencyTest.php' === $file) {
+                continue;
+            }
+            ++$read;
+            if (1 === preg_match('~/Users/|/private/tmp|\b(?:Tasks? ?\d+|task-\d+|Rulings?|(?-i:T\d{1,2})|spike|brief)\b~i', self::read($file), $match)) {
+                $found[] = "$file : « {$match[0]} »";
+            }
+        }
+
+        self::assertGreaterThan(500, $read);
         self::assertSame([], $found);
     }
 
@@ -246,7 +267,7 @@ final class DocsConsistencyTest extends TestCase
         self::assertStringContainsString('de 1 à '.self::firstMatch('/MAX_QUANTITY = (\d+)/', self::read('services/orders/src/Domain/OrderLine.php')).' exemplaires', $rules);
         self::assertStringContainsString(self::firstMatch("/CANCELLATION_DELAY = 'PT(\d+)H'/", self::read('services/orders/src/Domain/Order.php')).' heures', $rules);
         self::assertStringContainsString(self::firstMatch('/PAYMENT_DELAY:-PT(\d+)M/', self::read('compose.prod.yaml')).' minutes', $rules);
-        self::assertStringContainsString(((int) self::firstMatch('/timestamp_tolerance: (\d+)/', self::read('services/payment/config/packages/webhook.yaml')) / 60).' minutes', self::read('docs/formations/08-le-webhook-signe.md'));
+        self::assertStringContainsString('Pendant '.((int) self::firstMatch('/timestamp_tolerance: (\d+)/', self::read('services/payment/config/packages/webhook.yaml')) / 60).' minutes, elle le pourrait encore', self::read('docs/formations/08-le-webhook-signe.md'));
     }
 
     // --- Messagerie.
@@ -306,7 +327,7 @@ final class DocsConsistencyTest extends TestCase
         $names = [...array_column($definitions['exchanges'], 'name'), ...array_column($definitions['queues'], 'name')];
         preg_match_all('/`((?:events|retry|delays|delay)_[a-z0-9_]+)`/', self::everything(), $cited);
 
-        self::assertNotEmpty($cited[1]);
+        self::assertGreaterThan(4, \count(array_unique($cited[1])));
         self::assertSame([], array_values(array_diff(array_unique($cited[1]), $names)));
     }
 
@@ -422,7 +443,7 @@ final class DocsConsistencyTest extends TestCase
         }
         preg_match_all('/(?:`|^|\s)([A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+)(?==|`)/m', self::everything(), $cited);
 
-        self::assertNotEmpty($cited[1]);
+        self::assertGreaterThan(25, \count(array_unique($cited[1])));
         self::assertSame([], array_values(array_filter(array_unique($cited[1]), static fn (string $name): bool => 1 !== preg_match('/\b'.$name.'\b/', $source))));
     }
 

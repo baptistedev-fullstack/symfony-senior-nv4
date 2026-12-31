@@ -406,7 +406,7 @@ final class OrderTest extends TestCase
         yield 'refusée par le stock' => [['status' => OrderStatus::Refused, 'reason' => RefusalReason::Stock, 'shortages' => [new Shortage('TASSE', 2, 1)]]];
         yield 'refusée par la banque' => [['status' => OrderStatus::Refused, 'reason' => RefusalReason::Unreachable]];
         yield 'annulée et remboursée' => [['status' => OrderStatus::Cancelled, 'refund' => new Refund(1600, self::deadline())]];
-        // Ruling 6 : les messages peuvent se croiser.
+        // Les messages peuvent se croiser.
         yield 'en vérification et remboursée' => [['refund' => new Refund(1600, self::deadline())]];
     }
 
