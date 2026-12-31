@@ -65,6 +65,12 @@ RUN printf '%s' "${APP_DIR##*/}" > docker/application \
 
 FROM base AS production
 
+# En-têtes du noyau, venus de l'image de base : Debian en a corrigé les failles après sa construction. À retirer quand une
+# base plus récente les contient. Avant APP_DIR : la même couche sert aux cinq images.
+RUN apt-get update \
+    && apt-get install --yes --no-install-recommends --only-upgrade linux-libc-dev \
+    && rm -rf /var/lib/apt/lists/*
+
 ARG APP_DIR
 
 # Le droit d'écouter sous le port 1024 est inutile ici, et un binaire qui le porte refuse de démarrer sans capacité.
