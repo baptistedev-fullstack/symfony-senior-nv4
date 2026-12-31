@@ -75,7 +75,7 @@ docker compose up -d --wait
 
 **5. Commander.** Ouvrez <http://127.0.0.1:8084>. Demandez deux théières, donnez une adresse inventée comme `client@exemple.fr`, et cliquez sur « Commander ». La page dit « vérification du stock ». Rechargez-la : « 60,00 € à payer ».
 
-**6. Payer.** Cliquez sur « Payer ». Vous êtes sur la banque simulée, qui n'encaisse rien. Cliquez sur « Payer », puis sur « Retour à la boutique ». Rechargez la page : la commande est **confirmée**. L'email est dans la boîte d'essai, <http://127.0.0.1:8086>.
+**6. Payer.** Cliquez sur « Payer ». Vous êtes sur la banque simulée, qui n'encaisse rien. Cliquez sur « Payer » : vous revenez à la boutique. Rechargez la page : la commande est **confirmée**. L'email est dans la boîte d'essai, <http://127.0.0.1:8086>.
 
 **7. Annuler.** Sur la page de la commande, cliquez sur « Annuler ». Rechargez : « annulée, 60,00 € remboursés ». Deux emails de plus sont arrivés.
 
@@ -88,7 +88,7 @@ echo 'PAYMENT_DELAY=PT1M' >> .env.local
 docker compose up -d --wait
 ```
 
-Passez une commande. À la banque, choisissez « **Payer après le délai** ». La banque accepte, mais encaisse après la date limite. Attendez une minute et demie, puis rechargez la page de la commande : elle est refusée, « délai dépassé », et l'argent est remboursé.
+Passez une commande. À la banque, choisissez « **Payer après le délai** ». La banque accepte, mais encaisse après la date limite. Vous revenez à la boutique. Attendez une minute et demie, puis rechargez la page : elle est refusée, « délai dépassé », et l'argent est remboursé.
 
 **10. Arrêter un service.** Arrêtez celui qui réserve le stock, et passez une commande :
 

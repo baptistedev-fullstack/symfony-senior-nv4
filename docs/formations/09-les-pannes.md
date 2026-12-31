@@ -96,7 +96,7 @@ docker compose start payment
 docker compose stop mailpit
 ```
 
-Passez une commande et payez-la. Elle est confirmée. L'email, lui, échoue six fois en une demi-minute, puis son message va dans `failed`. Relancez le serveur, et [rejouez-le](#rejouer-ce-qui-est-dans-failed).
+Passez une commande et payez-la. Elle est confirmée. L'email, lui, échoue six fois en une vingtaine de secondes, puis son message va dans `failed`. Relancez le serveur, et [rejouez-le](#rejouer-ce-qui-est-dans-failed).
 
 ```bash
 docker compose start mailpit

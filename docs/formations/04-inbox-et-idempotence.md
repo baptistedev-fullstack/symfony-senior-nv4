@@ -102,7 +102,7 @@ Puis cassez la protection du métier. Retirez le `if` de l'extrait ci-dessus dan
 ./service stock composer test:domaine
 ```
 
-`testARepeatedOrderPlacedReservesOnce` échoue. Remettez le code en place avec `git restore services/stock`.
+Deux tests échouent, dont `testARepeatedOrderPlacedReservesOnce`. Remettez le code en place avec `git restore services/stock`.
 
 ## À retenir
 

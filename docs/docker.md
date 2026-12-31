@@ -213,6 +213,10 @@ curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:8084/sante/pret
 curl -s -o /dev/null -w '%{http_code}\n' -H 'Host: pirate.example' http://127.0.0.1:8084/sante/pret
 ```
 
+## Une connexion à la base par page
+
+Le serveur garde PHP en mémoire entre deux pages. Il pourrait aussi garder la connexion à PostgreSQL. [CloseConnectionAfterResponse](../services/orders/src/Infrastructure/Persistence/CloseConnectionAfterResponse.php) la ferme pourtant après chaque réponse. Sinon, après un redémarrage de la base, la première page servie par chaque fil échouerait. Le prix est une connexion à ouvrir par page.
+
 ## Derrière un proxy en https
 
 Les images parlent HTTP. Le HTTPS revient à un **proxy**, un serveur placé devant. Donnez les adresses publiques et celle du proxy :

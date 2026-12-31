@@ -44,7 +44,7 @@ if ($this->webhooks->remember($event->getId())) {
 
 Puis il répond 202 : « reçu, je m'en occupe ». Un worker fait le reste. C'est une petite inbox, dans la table `webhook_event`.
 
-La banque répète un webhook jusqu'à une réponse 2xx. Répondre par une erreur à un message qu'on ne comprendra jamais le ferait donc revenir sans fin. Un webhook bien signé mais absurde, par exemple avec un mauvais montant, est accepté. Son travail échoue ensuite, et finit dans `failed` avec le contenu reçu. Une personne peut l'examiner.
+La banque répète un webhook jusqu'à une réponse 2xx. Répondre par une erreur à un message qu'on ne comprendra jamais le ferait donc revenir sans fin. Un webhook bien signé mais absurde, par exemple avec un mauvais montant, est accepté. Son travail échoue ensuite, et finit dans `failed` avec le contenu reçu. Une personne peut l'examiner. Un webhook d'un type inconnu reçoit aussi une réponse 2xx, mais ne fait rien : seul le journal le dit.
 
 Une exception subsiste : un webhook bien signé dont le corps n'est pas du JSON reçoit 406 de Symfony, avant notre code. La banque le répéterait. La nôtre n'en envoie pas.
 
