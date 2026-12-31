@@ -14,9 +14,9 @@ const PUBLIC_VALUES = [
     'orders-amqp-dev', 'stock-amqp-dev', 'payment-amqp-dev', 'notification-amqp-dev', 'essais-amqp-dev',
     'orders-db-dev', 'stock-db-dev', 'payment-db-dev', 'notification-db-dev', 'essais-db-dev',
     'postgres-dev', 'bank-api-token-dev', 'whsec_c2VjcmV0LXdlYmhvb2stZGUtZGV2ZWxvcHBlbWVudA==',
-    // Les fichiers .env.dev : orders, stock, payment, notification, banque
+    // Les fichiers .env.dev : orders, stock et notification (la même), payment, banque
     '4cd33c7236bb3534df5f1af110c48c8b', '5c35fa6c963e40d815b4f5426996bdad', 'ad6bce79b0f0eccfd19b8bd5a0ece454',
-    '5c35fa6c963e40d815b4f5426996bdad', '59b01f98f19274fba373d39723effe87',
+    '59b01f98f19274fba373d39723effe87',
     // Les fichiers .env.test et les réglages des tests
     '$ecretf0rt3st', 'jeton-des-essais', 'whsec_c2VjcmV0LWRlcy1lc3NhaXMtc2VjcmV0LWRlcy1lc3NhaXM=',
 ];
