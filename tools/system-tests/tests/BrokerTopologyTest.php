@@ -150,7 +150,8 @@ final class BrokerTopologyTest extends TestCase
         }
 
         self::assertSame(200, $broker->delayReady('stock'));
-        self::assertSame(['delay_stock_5000_retry' => 200], $broker->waiting());
+        // Pas « waiting() », qui ajoute les messages non acquittés vus par l'API : en retard, elle en montre parfois un déjà rangé.
+        self::assertSame([200, 0], [$broker->ready('stock', 'delay_stock_5000_retry'), $broker->ready('stock', 'stock')]);
 
         $deadline = microtime(true) + 15;
         while (200 !== $broker->ready('stock', 'stock') && microtime(true) < $deadline) {
@@ -461,6 +462,8 @@ final class BrokerTopologyTest extends TestCase
     }
 
     /**
+     * RabbitMQ a accepté le message quand cette méthode rend la main : sans cela, un compteur lu aussitôt dirait encore zéro.
+     *
      * @param array<string, list<string>> $headers
      *
      * @return string le corps du message, unique
@@ -468,7 +471,7 @@ final class BrokerTopologyTest extends TestCase
     private function publish(string $account, string $exchange, string $routingKey, array $headers = []): string
     {
         $body = bin2hex(random_bytes(8));
-        $this->exchange($this->channel($account), $exchange)->publish($body, $routingKey, \AMQP_NOPARAM, ['delivery_mode' => 2, 'headers' => $headers]);
+        (new Broker())->publish($account, $exchange, $routingKey, $body, ['headers' => $headers]);
 
         return $body;
     }
