@@ -91,7 +91,7 @@ use Symfony\Component\Config\Loader\ParamConfigurator as Param;
  *     constructor?: string,
  *     from_callable?: CallbackType,
  * }
- * @psalm-type AliasType = string|array{
+ * @psalm-type AliasType = string|ReferenceConfigurator|array{
  *     alias: string,
  *     public?: bool,
  *     deprecated?: DeprecationType,
@@ -253,6 +253,7 @@ use Symfony\Component\Config\Loader\ParamConfigurator as Param;
  *         middleware?: Param|string|list<Param|string|array{ // Default: []
  *             id?: scalar|Param|null, // Resolved at compile time
  *             arguments?: list<mixed>,
+ *             ...<string, mixed>
  *         }>,
  *         messages?: Param|string|list<scalar|Param|null>,
  *         unwrap_exceptions?: bool|Param, // Whether the application gets the exception of the failing handler instead of a HandlerFailedException when it dispatches a message. // Resolved at compile time // Default: false
@@ -938,8 +939,8 @@ use Symfony\Component\Config\Loader\ParamConfigurator as Param;
  * @psalm-type MonologConfig = array{
  *     use_microseconds?: scalar|Param|null, // Default: true
  *     timezone?: string|Param|null, // The timezone used for the timestamp of every log record (e.g. "UTC" or "Europe/Paris"). Defaults to the PHP default timezone. // Default: null
- *     channels?: list<scalar|Param|null>,
- *     handlers?: array<array{ // Default: []
+ *     channels?: false|list<scalar|Param|null>,
+ *     handlers?: false|array<false|array{ // Default: []
  *         type?: scalar|Param|null,
  *         id?: scalar|Param|null,
  *         enabled?: bool|Param, // Default: true
@@ -969,11 +970,11 @@ use Symfony\Component\Config\Loader\ParamConfigurator as Param;
  *         activation_strategy?: scalar|Param|null, // Default: null
  *         stop_buffering?: bool|Param, // Default: true
  *         passthru_level?: scalar|Param|null, // Default: null
- *         excluded_http_codes?: list<array{ // Default: []
+ *         excluded_http_codes?: false|list<array{ // Default: []
  *             code?: scalar|Param|null,
  *             urls?: list<scalar|Param|null>,
  *         }>,
- *         accepted_levels?: list<scalar|Param|null>,
+ *         accepted_levels?: false|list<scalar|Param|null>,
  *         min_level?: scalar|Param|null, // Default: "DEBUG"
  *         max_level?: scalar|Param|null, // Default: "EMERGENCY"
  *         buffer_size?: scalar|Param|null, // Default: 0
@@ -989,7 +990,7 @@ use Symfony\Component\Config\Loader\ParamConfigurator as Param;
  *         include_extra?: scalar|Param|null, // Default: false
  *         icon_emoji?: scalar|Param|null, // Default: null
  *         webhook_url?: scalar|Param|null,
- *         exclude_fields?: list<scalar|Param|null>,
+ *         exclude_fields?: false|list<scalar|Param|null>,
  *         token?: scalar|Param|null,
  *         region?: scalar|Param|null,
  *         source?: scalar|Param|null,
@@ -999,8 +1000,8 @@ use Symfony\Component\Config\Loader\ParamConfigurator as Param;
  *         host?: scalar|Param|null, // Default: null
  *         port?: scalar|Param|null, // Default: 514
  *         rfc?: scalar|Param|null, // Default: 1
- *         config?: list<scalar|Param|null>,
- *         members?: list<scalar|Param|null>,
+ *         config?: false|list<scalar|Param|null>,
+ *         members?: false|list<scalar|Param|null>,
  *         connection_string?: scalar|Param|null,
  *         timeout?: scalar|Param|null,
  *         time?: scalar|Param|null, // Default: 60
@@ -1021,14 +1022,14 @@ use Symfony\Component\Config\Loader\ParamConfigurator as Param;
  *         console_formatter_options?: mixed, // Default: []
  *         formatter?: scalar|Param|null,
  *         nested?: bool|Param, // Default: false
- *         publisher?: Param|string|array{
+ *         publisher?: false|Param|string|array{
  *             id?: scalar|Param|null,
  *             hostname?: scalar|Param|null,
  *             port?: scalar|Param|null, // Default: 12201
  *             chunk_size?: scalar|Param|null, // Default: 1420
  *             encoder?: "json"|"compressed_json"|Param,
  *         },
- *         mongodb?: Param|string|array{
+ *         mongodb?: false|Param|string|array{
  *             id?: scalar|Param|null, // ID of a MongoDB\Client service
  *             uri?: scalar|Param|null,
  *             username?: scalar|Param|null,
@@ -1036,7 +1037,7 @@ use Symfony\Component\Config\Loader\ParamConfigurator as Param;
  *             database?: scalar|Param|null, // Default: "monolog"
  *             collection?: scalar|Param|null, // Default: "logs"
  *         },
- *         elasticsearch?: Param|string|array{
+ *         elasticsearch?: false|Param|string|array{
  *             id?: scalar|Param|null,
  *             hosts?: list<scalar|Param|null>,
  *             host?: scalar|Param|null,
@@ -1048,7 +1049,7 @@ use Symfony\Component\Config\Loader\ParamConfigurator as Param;
  *         index?: scalar|Param|null, // Default: "monolog"
  *         document_type?: scalar|Param|null, // Default: "logs"
  *         ignore_error?: scalar|Param|null, // Default: false
- *         redis?: Param|string|array{
+ *         redis?: false|Param|string|array{
  *             id?: scalar|Param|null,
  *             host?: scalar|Param|null,
  *             password?: scalar|Param|null, // Default: null
@@ -1056,7 +1057,7 @@ use Symfony\Component\Config\Loader\ParamConfigurator as Param;
  *             database?: scalar|Param|null, // Default: 0
  *             key_name?: scalar|Param|null, // Default: "monolog_redis"
  *         },
- *         predis?: Param|string|array{ // Deprecated: The "predis" option is deprecated and ignored, use the "redis" option to configure the Predis client.
+ *         predis?: false|Param|string|array{ // Deprecated: The "predis" option is deprecated and ignored, use the "redis" option to configure the Predis client.
  *             id?: scalar|Param|null,
  *             host?: scalar|Param|null,
  *         },
@@ -1064,10 +1065,10 @@ use Symfony\Component\Config\Loader\ParamConfigurator as Param;
  *         to_email?: Param|string|list<scalar|Param|null>,
  *         subject?: scalar|Param|null,
  *         content_type?: scalar|Param|null, // Default: null
- *         headers?: list<scalar|Param|null>,
- *         parameters?: list<scalar|Param|null>,
+ *         headers?: false|list<scalar|Param|null>,
+ *         parameters?: false|list<scalar|Param|null>,
  *         mailer?: scalar|Param|null, // Default: null
- *         email_prototype?: Param|string|array{
+ *         email_prototype?: false|Param|string|array{
  *             id?: scalar|Param|null,
  *             method?: scalar|Param|null, // Default: null
  *         },
@@ -1078,7 +1079,7 @@ use Symfony\Component\Config\Loader\ParamConfigurator as Param;
  *             VERBOSITY_VERY_VERBOSE?: scalar|Param|null, // Default: "INFO"
  *             VERBOSITY_DEBUG?: scalar|Param|null, // Default: "DEBUG"
  *         },
- *         channels?: Param|string|array{
+ *         channels?: false|Param|string|array{
  *             type?: scalar|Param|null,
  *             elements?: list<scalar|Param|null>,
  *             ...<string, mixed>
