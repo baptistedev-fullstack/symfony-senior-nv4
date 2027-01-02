@@ -271,7 +271,7 @@ Les noms et les prix sont dans Commande. Stock ne connaît que les références.
 ## Navigation dans le parcours
 
 - Niveau précédent : [symfony-senior-nv3](https://github.com/baptistedev-fullstack/symfony-senior-nv3), une boutique en DDD, dans une seule application.
-- Niveau suivant : `symfony-senior-nv5` (à venir).
+- Niveau suivant : [symfony-senior-nv5](https://github.com/baptistedev-fullstack/symfony-senior-nv5), la facturation de plusieurs entreprises. C'est le dernier.
 
 ## Licence
 
