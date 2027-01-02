@@ -169,8 +169,6 @@ final class DocsConsistencyTest extends TestCase
             '/\x{2014}/u' => 'un tiret long',
             // « exemple.fr » est réservé aux exemples de la boutique.
             '/[\w.+-]+@(?!(?:[\w-]+\.)*exemple\.fr\b)[\w-]+\.\w+/' => 'une adresse e-mail',
-            // Senior-Nv5 n'existe pas encore : son nom, sans lien.
-            '~github\.com/[\w-]+/symfony-senior-nv5~' => 'un lien mort',
         ];
 
         $found = [];
