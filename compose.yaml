@@ -39,7 +39,7 @@ x-dev: &dev
 services:
   rabbitmq:
     # rabbitmq:4-management-alpine (4.4.2)
-    image: rabbitmq@sha256:6d46b6db6905068152b2930d3301ec7a8ab5ed4b287e2c8f57f23c86a338cd5a
+    image: rabbitmq@sha256:83234e1db7e689cc6cdc0bc1f2d05ca73262f172d5755964d02231332a996794
     # Le nom de la machine fait partie du nom du nœud : s'il changeait, RabbitMQ ne retrouverait pas ses files.
     hostname: rabbitmq
     entrypoint: ["sh", "/infra/demarrer.sh"]
@@ -60,7 +60,7 @@ services:
 
   postgres:
     # postgres:16-alpine
-    image: postgres@sha256:20edbde7749f822887a1a022ad526fde0a47d6b2be9a8364433605cf65099416
+    image: postgres@sha256:e7642ac3e515e24afb33f63eb6a21f3326e4c0ae6110129f5ef206ee48502c93
     # Une erreur garde son message, sans la requête ni la ligne refusée : elles peuvent porter un email ou une référence.
     command: ["postgres", "-c", "log_min_error_statement=panic", "-c", "log_error_verbosity=terse"]
     environment:
@@ -79,8 +79,8 @@ services:
 
   # Reçoit tous les emails et n'en transmet aucun : http://127.0.0.1:8086
   mailpit:
-    # axllent/mailpit:v1.35.1
-    image: axllent/mailpit@sha256:1f1a10999bb1ff72519f4d2693b1e08d878dd90f3beeb6abb5ecf1889f960721
+    # axllent/mailpit:v1.35.2
+    image: axllent/mailpit@sha256:6193f8a6c9c055a0534a217790bfd6249f03d8ae08c3a12b92f6816c66459b88
     environment:
       # Sans limite : au-delà de 500 emails, il jetterait les plus anciens, et le bilan les croirait perdus.
       MP_MAX_MESSAGES: 0

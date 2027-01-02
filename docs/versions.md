@@ -22,9 +22,9 @@ Une étiquette comme `postgres:16-alpine` peut être déplacée : le même nom d
 | Étiquette d'origine | Début de l'empreinte | Rôle | Où |
 |---|---|---|---|
 | `dunglas/frankenphp:1.14.3-php8.5-trixie` | `844173728f93` | La base des images | [Dockerfile](../Dockerfile) |
-| `rabbitmq:4-management-alpine` | `6d46b6db6905` | Le courtier | [compose.yaml](../compose.yaml), [compose.prod.yaml](../compose.prod.yaml) |
-| `postgres:16-alpine` | `20edbde7749f` | Les bases | [compose.yaml](../compose.yaml), [compose.prod.yaml](../compose.prod.yaml) |
-| `axllent/mailpit:v1.35.1` | `1f1a10999bb1` | Reçoit les emails | [compose.yaml](../compose.yaml), [compose.prod.yaml](../compose.prod.yaml) |
+| `rabbitmq:4-management-alpine` | `83234e1db7e6` | Le courtier | [compose.yaml](../compose.yaml), [compose.prod.yaml](../compose.prod.yaml) |
+| `postgres:16-alpine` | `e7642ac3e515` | Les bases | [compose.yaml](../compose.yaml), [compose.prod.yaml](../compose.prod.yaml) |
+| `axllent/mailpit:v1.35.2` | `6193f8a6c9c0` | Reçoit les emails | [compose.yaml](../compose.yaml), [compose.prod.yaml](../compose.prod.yaml) |
 | `grafana/tempo:3.1.2` | `9864b014568a` | Garde les traces | [compose.yaml](../compose.yaml) |
 | `grafana/grafana:13.4.1` | `5733544633c2` | Affiche les traces | [compose.yaml](../compose.yaml) |
 | `grafana/k6:2.4.0` | `3d8e5c7f1d53` | Les cinquante commandes simultanées | [verifier-charge.sh](../tests/verifier-charge.sh) |
@@ -34,6 +34,8 @@ Une étiquette comme `postgres:16-alpine` peut être déplacée : le même nom d
 L'envers de l'épinglage : une correction de sécurité n'arrive pas seule. Il faut changer l'empreinte à la main, puis relancer les vérifications.
 
 **Une exception : `linux-libc-dev`.** Ce paquet de l'image de base est monté à chaque construction, sans version figée ([docker.md](docker.md#les-images)). Des failles y ont été corrigées après la construction de cette base. La ligne du `Dockerfile` est à retirer quand une base plus récente contient la correction.
+
+**Des failles connues restent dans les images de PostgreSQL, RabbitMQ, Grafana et Tempo.** Relevé du 2 janvier 2027, avec Trivy : des failles graves y sont signalées, alors que ce sont les versions les plus récentes de ces images. Pour PostgreSQL, presque toutes viennent de `gosu`, un petit outil qui ne sert qu'au démarrage. Il faut attendre que leurs auteurs publient une image corrigée, puis la mettre à jour ici.
 
 Les actions de la CI sont épinglées par l'empreinte de leur commit : `actions/checkout` v7.0.1, `actions/upload-artifact` v7.0.2, `actions/download-artifact` v8.0.2.
 
@@ -79,28 +81,28 @@ Les six projets ont chacun leurs paquets. Ils sont aujourd'hui à la même versi
 | `opis/json-schema` | 2.6.3 | Compare un JSON à son schéma |
 | `phpdocumentor/reflection-docblock` | 6.0.3 | Lit les types écrits en commentaire, pour le sérialiseur |
 | `phpstan/phpdoc-parser` | 2.6.1 | Lit les types écrits en commentaire |
-| `symfony/amqp-messenger` | v8.2.2 | Le lien avec RabbitMQ |
-| `symfony/clock` | v8.2.0 | L'horloge, que les tests peuvent arrêter |
-| `symfony/console` | v8.2.2 | Les commandes, dont les workers |
-| `symfony/doctrine-messenger` | v8.2.2 | L'outbox, l'inbox et les files en base |
-| `symfony/dotenv` | v8.2.2 | La lecture de `.env` |
+| `symfony/amqp-messenger` | v8.2.3 | Le lien avec RabbitMQ |
+| `symfony/clock` | v8.2.3 | L'horloge, que les tests peuvent arrêter |
+| `symfony/console` | v8.2.3 | Les commandes, dont les workers |
+| `symfony/doctrine-messenger` | v8.2.3 | L'outbox, l'inbox et les files en base |
+| `symfony/dotenv` | v8.2.3 | La lecture de `.env` |
 | `symfony/flex` | v2.12.0 | Les recettes, à l'installation d'un paquet |
-| `symfony/framework-bundle` | v8.2.2 | Le cœur du framework |
-| `symfony/http-client` | v8.2.2 | L'appel de la banque et l'envoi des webhooks |
-| `symfony/mailer` | v8.2.2 | Les emails |
-| `symfony/messenger` | v8.2.2 | Les messages et les workers |
+| `symfony/framework-bundle` | v8.2.3 | Le cœur du framework |
+| `symfony/http-client` | v8.2.3 | L'appel de la banque et l'envoi des webhooks |
+| `symfony/mailer` | v8.2.3 | Les emails |
+| `symfony/messenger` | v8.2.3 | Les messages et les workers |
 | `symfony/monolog-bundle` | v4.1.0 | Les journaux |
-| `symfony/process` | v8.2.2 | Lance d'autres programmes, dans les essais |
-| `symfony/property-access` | v8.2.2 | Remplit un objet depuis du JSON |
-| `symfony/property-info` | v8.2.2 | Lit le type des propriétés |
-| `symfony/remote-event` | v8.2.0 | Un événement venu de l'extérieur |
+| `symfony/process` | v8.2.3 | Lance d'autres programmes, dans les essais |
+| `symfony/property-access` | v8.2.3 | Remplit un objet depuis du JSON |
+| `symfony/property-info` | v8.2.3 | Lit le type des propriétés |
+| `symfony/remote-event` | v8.2.3 | Un événement venu de l'extérieur |
 | `symfony/runtime` | v8.2.1 | Le lancement de l'application |
 | `symfony/security-csrf` | v8.2.0 | La protection contre les formulaires d'un autre site |
-| `symfony/serializer` | v8.2.2 | Du JSON à l'objet, et retour |
-| `symfony/twig-bundle` | v8.2.1 | Les pages et les emails |
-| `symfony/uid` | v8.2.1 | Les identifiants UUID |
-| `symfony/webhook` | v8.2.2 | La signature des webhooks |
-| `symfony/yaml` | v8.2.2 | La lecture de la configuration |
+| `symfony/serializer` | v8.2.3 | Du JSON à l'objet, et retour |
+| `symfony/twig-bundle` | v8.2.3 | Les pages et les emails |
+| `symfony/uid` | v8.2.3 | Les identifiants UUID |
+| `symfony/webhook` | v8.2.3 | La signature des webhooks |
+| `symfony/yaml` | v8.2.3 | La lecture de la configuration |
 
 `opis/json-schema` et `symfony/process` sont aussi des paquets de développement dans certains projets.
 
@@ -112,13 +114,13 @@ Ils ne sont pas dans les images de production.
 |---|---|---|
 | `dama/doctrine-test-bundle` | v8.8.0 | Annule après chaque test ce qu'il a écrit en base |
 | `deptrac/deptrac` | 4.7.3 | Les règles entre couches |
-| `friendsofphp/php-cs-fixer` | v3.95.33 | Le style du code |
+| `friendsofphp/php-cs-fixer` | v3.96.2 | Le style du code |
 | `infection/infection` | 0.35.16 | La mutation |
 | `phpstan/extension-installer` | 1.4.4 | Branche les extensions de PHPStan |
 | `phpstan/phpstan` | 2.4.1 | Cherche des erreurs sans exécuter le code |
 | `phpstan/phpstan-doctrine` | 2.1.10 | PHPStan et Doctrine |
 | `phpstan/phpstan-symfony` | 2.1.3 | PHPStan et Symfony |
-| `phpunit/phpunit` | 13.5.6, 13.5.7 | Les tests. La banque a la version la plus récente |
-| `symfony/browser-kit` | v8.2.2 | Simule un navigateur dans un test |
-| `symfony/css-selector` | v8.2.1 | Trouve un élément d'une page dans un test |
+| `phpunit/phpunit` | 13.5.7 | Les tests |
+| `symfony/browser-kit` | v8.2.3 | Simule un navigateur dans un test |
+| `symfony/css-selector` | v8.2.3 | Trouve un élément d'une page dans un test |
 | `symfony/phpunit-bridge` | v8.2.1 | Les outils de test de Symfony |
